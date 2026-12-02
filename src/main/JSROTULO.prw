@@ -196,6 +196,63 @@ User Function JSROTPRD( aFilSB1 )
 
 Return oMapa
 
+/*/{Protheus.doc} JSROTIDS
+Retorna os IDs dos rótulos vinculados aos produtos nas filiais (do SB1) informadas, para a nova interface do
+painel (a página desenha os rótulos com as cores da paleta). Mesma regra de U_JSROTPRD: com mais de uma filial (SB1
+exclusivo), o produto recebe a união dos rótulos das filiais, sem repetição, na ordem de criação dos rótulos
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param aFilSB1, array, filiais do SB1 (FWxFilial('SB1')) das filiais analisadas
+@return json, oMapa - chave: código do produto (sem espaços); valor: vetor de IDs dos rótulos
+/*/
+User Function JSROTIDS( aFilSB1 )
+
+    Local oMapa   := JsonObject():New() as object
+    Local oVistos := JsonObject():New() as object
+    Local oExec   as object
+    Local cQuery  := "" as character
+    Local cAlias  := "" as character
+    Local cProd   := "" as character
+    Local cChave  := "" as character
+    Local nFil    := 0  as numeric
+
+    Default aFilSB1 := { FWxFilial( 'SB1' ) }
+
+    If rotTabOk()
+        cQuery := "SELECT LP.PROD, LB.ID "
+        cQuery += "FROM PNC_LABEL_PROD_"+ cEmpAnt +" LP "
+        cQuery += "INNER JOIN PNC_LABEL_"+ cEmpAnt +" LB ON LB.ID = LP.LABELID AND LB.D_E_L_E_T_ = ' ' "
+        cQuery += "WHERE LP.FILIAL = ? AND LP.D_E_L_E_T_ = ' ' "
+        cQuery += "ORDER BY LP.PROD, LB.ID "
+        cQuery := ChangeQuery( cQuery )
+
+        For nFil := 1 To Len( aFilSB1 )
+            oExec := FwExecStatement():New( cQuery )
+            oExec:SetString( 1, aFilSB1[nFil] )
+            cAlias := oExec:OpenAlias()
+            While ! ( cAlias )->( EOF() )
+                cProd  := AllTrim( ( cAlias )->PROD )
+                cChave := cProd +'|'+ cValToChar( ( cAlias )->ID )
+                If ! oVistos:hasProperty( cChave )
+                    oVistos[cChave] := .T.
+                    If ! oMapa:hasProperty( cProd )
+                        oMapa[cProd] := {}
+                    EndIf
+                    aAdd( oMapa[cProd], ( cAlias )->ID )
+                EndIf
+                ( cAlias )->( DBSkip() )
+            EndDo
+            ( cAlias )->( DBCloseArea() )
+            oExec:Destroy()
+        Next nFil
+    EndIf
+
+    FreeObj( oVistos )
+
+Return oMapa
+
 /*/{Protheus.doc} rotPublica
 Grava no servidor a página da tela de rótulos, o script da tela (com o estado inicial) e o twebchannel.js
 (resource do RPO) e os publica na pasta web do usuário (CpyF2Web), para abertura no TWebEngine com navigate().

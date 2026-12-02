@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartSupply · Painel de Compras</title>
+  <link rel="stylesheet" href="sspnl_theme.css">
+  <link rel="stylesheet" href="sspnl_app.css">
+</head>
+<body class="cockpit">
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="sspnl_logo.png" alt="JS Soluções Tecnológicas">
+        <span class="sep"></span>
+        <div class="prod"><b>SmartSupply</b><span>Painel de Compras</span></div>
+      </div>
+      <div class="ctx" id="ctx"></div>
+      <span class="sp"></span>
+      <button class="tb-search" id="btnPalette" type="button"><span data-ic="search"></span><span>Buscar produto ou ação…</span><kbd>Ctrl K</kbd></button>
+      <button class="tb-btn" id="btnAlertas" type="button" title="Alertas de ruptura e exceções"><span data-ic="alert"></span></button>
+      <button class="tb-btn" id="btnNotif" type="button" title="Central de notificações"><span data-ic="bell"></span></button>
+      <button class="tb-btn hide-sm" id="btnTema" type="button" title="Tema claro/escuro"><span data-ic="moon"></span></button>
+      <button class="tb-btn hide-sm" id="btnAjuda" type="button" title="Atalhos de teclado (?)"><span data-ic="keyboard"></span></button>
+      <button class="tb-btn" id="btnMais" type="button" title="Outras ações"><span data-ic="grid"></span></button>
+      <div class="user-chip hide-sm" id="user"></div>
+      <button class="tb-btn" id="btnSair" type="button" title="Sair"><span data-ic="logout"></span></button>
+    </header>
+
+    <section class="kpibar" id="kpis" aria-label="Indicadores"></section>
+
+    <section class="toolbar" id="toolbar" aria-label="Filtros e parâmetros">
+      <div class="tgroup">
+        <span class="tlbl">Projeção</span>
+        <div class="stepper" id="dias"><button type="button" data-d="-1" aria-label="Menos um dia">−</button><input type="text" inputmode="numeric" aria-label="Dias de projeção"><button type="button" data-d="1" aria-label="Mais um dia">+</button></div>
+        <span class="muted nowrap" id="diasAte"></span>
+      </div>
+      <div class="tgroup" id="giros"></div>
+      <div class="seg" id="quick"></div>
+      <div class="tgroup">
+        <span class="tlbl">Perfil</span>
+        <select class="select sm fw-lg" id="perfil" aria-label="Perfil de cálculo"></select>
+      </div>
+      <button class="btn sm" id="btnFiliais" type="button"></button>
+      <button class="btn sm" id="btnFiltro" type="button"></button>
+      <div class="search-in fw-lg"><span data-ic="search"></span><input id="busca" placeholder="Filtrar a grade…" aria-label="Filtrar a grade"></div>
+      <span class="sp"></span>
+      <button class="btn sm" id="btnMarcar" type="button" title="Marcar todos com sugestão"><span data-ic="check"></span><span class="hide-sm">Marcar sugestões</span></button>
+      <button class="btn sm icon" id="btnColunas" type="button" title="Configurar colunas"><span data-ic="columns"></span></button>
+      <button class="btn sm icon" id="btnExport" type="button" title="Exportar dados de produtos"><span data-ic="download"></span></button>
+      <button class="btn sm primary" id="btnRecalc" type="button" title="Atualizar análise (F5)"><span data-ic="refresh"></span><span class="hide-sm">Atualizar</span></button>
+    </section>
+    <div class="filterbar hidden" id="filterbar"></div>
+
+    <div class="work" id="work">
+      <section class="grid-area">
+        <div class="grid-host" id="grid"></div>
+        <div class="grid-foot" id="gfoot"></div>
+      </section>
+      <div class="splitter" id="splitter" title="Arraste para redimensionar"></div>
+      <aside class="detail" id="detail" aria-label="Detalhe do produto">
+        <div class="det-head"><div class="tabs" id="dtabs"></div><button class="btn icon sm ghost" id="btnDetClose" type="button" title="Recolher painel"><span data-ic="chevR"></span></button></div>
+        <div class="det-body" id="dbody"></div>
+      </aside>
+    </div>
+
+    <footer class="dock" id="dock" aria-label="Carrinhos por fornecedor"></footer>
+  </div>
+  <div class="drawer-ovl hidden" id="drawerOvl"><aside class="drawer" id="drawer"></aside></div>
+
+  <script src="sstwebchannel.js"></script>
+  <script src="sspnl_init.js"></script>
+  <script src="sspnl_core.js"></script>
+  <script src="sspnl_ui.js"></script>
+  <script src="sspnl_dialogs.js"></script>
+  <script src="sspnl_app.js"></script>
+</body>
+</html>

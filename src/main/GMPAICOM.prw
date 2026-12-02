@@ -193,6 +193,7 @@ User Function GMPAICOM()
 	Private oUsrPref   := JsonObject():New() as object		// Preferências do usuário: tamanho/título das colunas e filiais da análise
 	Private lEntCen    := ( AllTrim( SuperGetMv( 'MV_X_PNC23',, '1' ) ) == '2' ) as logical	// Compra multi-filial com entrega centralizada na filial corrente (MV_X_PNC23)
 	Private cAvEntCen  := "" as character		// Filiais e modo de cálculo já avisados sobre a entrega centralizada com cálculo individual (avEntCen)
+	Private lSSWeb     := AllTrim( SuperGetMv( 'MV_X_PNC24',, '1' ) ) == '2' as logical	// Nova interface do painel (Opção A - Cockpit): MV_X_PNC24 = 2
 
 	oTahoma:nWidth := 10
 
@@ -264,17 +265,19 @@ User Function GMPAICOM()
 	// Filiais escolhidas pelo usuário na última análise nesta empresa/filial (preferências), já pré-selecionadas
 	_aFil := filPrefLd( oUsrPref )
 
-	// Define hotkeys da rotina
-	SetKey( K_ALT_X, {|| fMarkPro() } )
-	Setkey( K_ALT_F11, {|| U_JSGLBPAR( .F. ) } ) 
-	SetKey( VK_F4, {|| Processa( {|| U_JSSUPPLY( /* lForce */ ) }, 'Aguarde!','Analisando dados do MRP...' ) } )
-	SetKey( VK_F5, {|| Processa( {|lEnd| fLoadInf(,,@lEnd) }, 'Aguarde!','Analisando dados do MRP...', .T. ) } )
-	SetKey( VK_F12, {|| fManPar(), aConfig := U_JSGETCFG( .F. /*lAuto*/ ) } )
-	SetKey( VK_F7, {|| rotProd() } )								// Rótulos do produto posicionado (JSROTULO)
-	SetKey( K_CTRL_F11, {|| U_JSNOTREG() } )
-	SetKey( VK_F6, {|| iif( len( aColPro ) > 0, entryDocs( aColPro[ oBrwPro:nAt ][nPosPrd] ), Nil ),;
-					   priceCheck( aColPro[ oBrwPro:nAt ][nPosPrd] ),;
-					   oBrwPro:LineRefresh() } )
+	// Define hotkeys da rotina (na nova interface os atalhos são tratados pela própria página)
+	if ! lSSWeb
+		SetKey( K_ALT_X, {|| fMarkPro() } )
+		Setkey( K_ALT_F11, {|| U_JSGLBPAR( .F. ) } )
+		SetKey( VK_F4, {|| Processa( {|| U_JSSUPPLY( /* lForce */ ) }, 'Aguarde!','Analisando dados do MRP...' ) } )
+		SetKey( VK_F5, {|| Processa( {|lEnd| fLoadInf(,,@lEnd) }, 'Aguarde!','Analisando dados do MRP...', .T. ) } )
+		SetKey( VK_F12, {|| fManPar(), aConfig := U_JSGETCFG( .F. /*lAuto*/ ) } )
+		SetKey( VK_F7, {|| rotProd() } )								// Rótulos do produto posicionado (JSROTULO)
+		SetKey( K_CTRL_F11, {|| U_JSNOTREG() } )
+		SetKey( VK_F6, {|| iif( len( aColPro ) > 0, entryDocs( aColPro[ oBrwPro:nAt ][nPosPrd] ), Nil ),;
+						   priceCheck( aColPro[ oBrwPro:nAt ][nPosPrd] ),;
+						   oBrwPro:LineRefresh() } )
+	endif
 
 	aStrFor := {}
 	aAdd( aStrFor, { "A2_COD"    , "C", TAMSX3( "A2_COD"     )[01], TAMSX3( "A2_COD"     )[02] } )
@@ -440,6 +443,22 @@ User Function GMPAICOM()
 			 iif( Empty( cLastRun ), 'nunca foi executado!', 'não é executado desde '+ cLastRun ) +'.',;
 			 'Verifique juntamente com a equipe responsável pelo Protheus se o agendamento foi configurado corretamente pois a defasagem nos cálulos dos índices '+;
 			 'pode gerar falhas no processo de análise de compras e, consequentemente, rupturas indesejadas de estoque.' )
+	endif
+
+	// Nova interface (MV_X_PNC24 = 2): mesma preparação acima, com a tela principal em HTML/JavaScript numa janela
+	// própria em tela cheia; as regras e o motor de cálculo continuam nas funções deste fonte
+	if lSSWeb
+		ssWebMain( aCabFor )
+		oAliFor:Delete()
+		oPAs:Delete()
+		if ValType( oRestore ) == 'J'
+			FreeObj( oRestore )
+			oRestore := Nil
+		endif
+		if Select( cZB3 ) > 0
+			( cZB3 )->( DBCloseArea() )
+		endif
+		Return ( Nil )
 	endif
 
 	DEFINE MSDIALOG oDlgCom TITLE AllTrim( SM0->M0_FILIAL ) +" | SmartSupply - Painel de Compras - "+ U_JSGETVER() FROM 000, 000  TO aSize[06], aSize[05] COLORS 0, 16777215 PIXEL STYLE DS_MODALFRAME
@@ -4079,7 +4098,9 @@ Static Function fLoadInf( aMPs, lAll, lEnd )
 		if entCent()
 			cEntTit := ' | Entrega centralizada na filial '+ AllTrim( cFilAnt )
 		endif
-		oLayer:SetWinTitle( 'colPro', 'winPro', 'Produtos | U.C.M.: '+ cLastRun +' | U.C.R.: '+ iif( Empty( cLastRev ), 'N/A', cLastRev ) + cEntTit, 'line2' )
+		if ValType( oLayer ) == 'O'
+			oLayer:SetWinTitle( 'colPro', 'winPro', 'Produtos | U.C.M.: '+ cLastRun +' | U.C.R.: '+ iif( Empty( cLastRev ), 'N/A', cLastRev ) + cEntTit, 'line2' )
+		endif
 		// Entrega centralizada (MV_X_PNC23) com o cálculo individual por filial: avisa o risco de compra em dobro
 		avEntCen()
 	endif
@@ -4788,7 +4809,9 @@ Static Function fMarkPro( aData, oBrw )
 
 	oBrwFor:UpdateBrowse()
 	oBrw:LineRefresh()
-	oBrw:oBrowse:SetFocus()
+	if ! ssWebOn()
+		oBrw:oBrowse:SetFocus()
+	endif
 	
 Return ( Nil )
 
@@ -4827,7 +4850,7 @@ User Function PCOMVLD()
 	local cTabPrc   := "" as character
 	local nY        := 0 as numeric
 	local cProduto  := "" as character
-	local cField    := AllTrim( oBrwPro:GetColumn(oBrwPro:ColPos()):GetID() )
+	local cField    := ssColId()		// Coluna posicionada na grade (interface clássica) ou campo informado pela nova interface
 	local lGrvInd   := .F. as logical
 	local cPrdAlt   := "" as character
 	local nLinCar   := 0 as numeric
@@ -8183,6 +8206,7 @@ Static Function fGrvPed( oCbo, aCbo, cCbo, cFornece, cLoja )
 	local nQtdOk   := 0  as numeric
 	local lCentral := entCent() as logical		// Compra multi-filial com entrega centralizada na filial corrente (MV_X_PNC23)
 	local cFilOk   := "" as character
+	local lEnvWf   := .F. as logical		// Envio do workflow da solicitação ao comprador
 	
 	Private lMsErroAuto := .F.
 	
@@ -8205,6 +8229,10 @@ Static Function fGrvPed( oCbo, aCbo, cCbo, cFornece, cLoja )
 		for nCbo := 1 to len( aCbo )
 			
 			oCbo:Select( nCbo )
+			if ssWebOn()
+				// Nova interface: carrinho da filial carregado e totais recalculados pelo combo oculto
+				ssCarSel( SubStr( aCbo[nCbo], 1, len( cFilAnt ) ) )
+			endif
 			aCol := oBrwCar:aCols
 
 			cFilAnt := SubStr(aCbo[nCbo],1,len(cFilAnt))
@@ -8362,14 +8390,19 @@ Static Function fGrvPed( oCbo, aCbo, cCbo, cFornece, cLoja )
 						addPrdOk( aProdOk, cProdOk, nQtdOk, cFilOk, lCentral )
 					next nX
 
-					if MsgYesNo( 'Pedido de compra número <b>'+ SC7->C7_NUM +'</b> gerado com SUCESSO!'+;
-								 iif( ! SubStr(aCbo[nCbo],1,len(cFilAnt)) == cFilAnt, ' Entrega na filial: '+ SubStr(aCbo[nCbo],1,len(cFilAnt)), '' )  +'. Deseja realizar a impressão do pedido?','S U C E S S O ! Pedido Nro. '+ SC7->C7_NUM +'' )
-						GMPCPrint( SC7->C7_FILIAL, SC7->C7_NUM )
-					endif
+					if ssWebOn()
+						// Nova interface: impressão e e-mail do pedido ficam disponíveis na página, depois da geração
+						aAdd( aSSDocs, { 'PC', SC7->C7_FILIAL, SC7->C7_NUM, nTotPed, len( aIte ) } )
+					else
+						if MsgYesNo( 'Pedido de compra número <b>'+ SC7->C7_NUM +'</b> gerado com SUCESSO!'+;
+									 iif( ! SubStr(aCbo[nCbo],1,len(cFilAnt)) == cFilAnt, ' Entrega na filial: '+ SubStr(aCbo[nCbo],1,len(cFilAnt)), '' )  +'. Deseja realizar a impressão do pedido?','S U C E S S O ! Pedido Nro. '+ SC7->C7_NUM +'' )
+							GMPCPrint( SC7->C7_FILIAL, SC7->C7_NUM )
+						endif
 
-					if AllTrim(SuperGetMv( "MV_ENVPED",, '0')) $ '1|2' .and.; 
-					MsgYesNo( 'Gostaria de realizar o envio do pedido de compra diretamente para o e-mail do fornecedor?', 'Enviar Pedido por e-Mail?' )
-						Processa({|| sndMail( SC7->C7_NUM ), 'Preparando envio de e-mail para o fornecedor...', 'Aguarde' }) 
+						if AllTrim(SuperGetMv( "MV_ENVPED",, '0')) $ '1|2' .and.; 
+						MsgYesNo( 'Gostaria de realizar o envio do pedido de compra diretamente para o e-mail do fornecedor?', 'Enviar Pedido por e-Mail?' )
+							Processa({|| sndMail( SC7->C7_NUM ), 'Preparando envio de e-mail para o fornecedor...', 'Aguarde' }) 
+						endif
 					endif
 				EndIf
 			else
@@ -8462,11 +8495,19 @@ Static Function fGrvPed( oCbo, aCbo, cCbo, cFornece, cLoja )
 						addPrdOk( aProdOk, cProdOk, nQtdOk, cFilOk, lCentral )
 					next nX
 
+					if ssWebOn()
+						aAdd( aSSDocs, { 'SC', SubStr( aCbo[nCbo], 1, len( cFilAnt ) ), SC1->C1_NUM, nTotPed, len( aIte ) } )
+					endif
 					aAuxWF   := U_JSWFSOL()
 					cMailCom := getMailCom( cGetCom )
 					// Valida estrutura e tambem existência de comprador ligado à solicitação
 					if len( aAuxWF ) == 2 .and. aAuxWF[1] .and. ! Empty( cMailCom )
-						If MsgYesNo('Solicitação de compra número <b>'+ SC1->C1_NUM +'</b> gerada com SUCESSO para a filial '+ SubStr(aCbo[nCbo],1,len(cFilAnt)) +', gostaria de enviar notificação (workflow) ao comprador?', 'S U C E S S O ! Solicitação '+ SC1->C1_NUM )
+						if ssWebOn()
+							lEnvWf := _lWebWf		// Nova interface: resposta dada na página antes da geração
+						else
+							lEnvWf := MsgYesNo('Solicitação de compra número <b>'+ SC1->C1_NUM +'</b> gerada com SUCESSO para a filial '+ SubStr(aCbo[nCbo],1,len(cFilAnt)) +', gostaria de enviar notificação (workflow) ao comprador?', 'S U C E S S O ! Solicitação '+ SC1->C1_NUM )
+						endif
+						If lEnvWf
 							
 							oProcess := TWFProcess():new( "JSPAICOM", OemToAnsi( 'Solicitação de Compra' ) )
 							oProcess:NewTask( "SOLICITA", aAuxWF[2] )
@@ -8505,7 +8546,7 @@ Static Function fGrvPed( oCbo, aCbo, cCbo, cFornece, cLoja )
 							WFSENDMAIL()
 
 						endif
-					else
+					elseif ! ssWebOn()
 						MsgInfo( 'Solicitação de compra número <b>'+ SC1->C1_NUM +'</b> gerada com SUCESSO para a filial '+ SubStr(aCbo[nCbo],1,len(cFilAnt)) +'!','S U C E S S O ! Solicitação '+ SC1->C1_NUM )
 					endif
 
@@ -12016,7 +12057,37 @@ caso, avisa quais filiais também serão alteradas e pede confirmação antes de gra
 /*/
 static function mmConfExt( cField, cProd, aFilDst, aPlano, lUsaInd )
 
-	local lGrava  := .T. as logical
+	local lGrava := .T. as logical
+	local cMsg   := mmExtMsg( cField, cProd, aFilDst, aPlano, lUsaInd ) as character
+
+	if ! Empty( cMsg )
+		if ssWebOn()
+			lGrava := _lMMCont		// Nova interface: confirmação feita na página antes da gravação
+		else
+			lGrava := Aviso( 'Alteração em outras filiais', cMsg, { 'Continuar', 'Cancelar' }, 3 ) == 1
+		endif
+	endif
+
+return lGrava
+
+/*/{Protheus.doc} mmExtMsg
+Com as filiais de destino escolhidas pelo usuário (mais de uma filial selecionada), monta o aviso de que a gravação
+do estoque mínimo/máximo também vai alterar filiais da empresa fora da escolha: a filial de destino sem indicador de
+produto (SBZ) grava no cadastro do produto (SB1) que, compartilhado, vale para todas as filiais sem indicador próprio.
+Usada pela confirmação da interface clássica (mmConfExt) e pela nova interface, que pergunta na página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cField, character, campo editado (B1_EMIN ou B1_EMAX)
+@param cProd, character, código do produto
+@param aFilDst, array, filiais de destino escolhidas pelo usuário
+@param aPlano, array, plano de gravação (mmPlano)
+@param lUsaInd, logical, .T. quando o ambiente utiliza indicador de produto (mmUsaInd)
+@return character, cMsg - aviso (vazio quando nenhuma outra filial é afetada)
+/*/
+static function mmExtMsg( cField, cProd, aFilDst, aPlano, lUsaInd )
+
 	local aFilEmp := getFilData( {} ) as array
 	local cTitCpo := AllTrim( aHeaPro[gtMain(cField)-2][1] ) as character
 	local cFilEmp := "" as character
@@ -12091,10 +12162,9 @@ static function mmConfExt( cField, cProd, aFilDst, aPlano, lUsaInd )
 			cMsg += CEOL +'O indicador de produto (SBZ) é compartilhado entre filiais. A alteração também vai valer para estas filiais: '+ cExtBZ +'.'+ CEOL
 		endif
 		cMsg += CEOL +'Deseja continuar?'
-		lGrava := Aviso( 'Alteração em outras filiais', cMsg, { 'Continuar', 'Cancelar' }, 3 ) == 1
 	endif
 
-return lGrava
+return cMsg
 
 /*/{Protheus.doc} mmFilDst
 Pergunta ao usuário, quando há mais de uma filial selecionada, em quais filiais a alteração de estoque mínimo/máximo
@@ -12133,7 +12203,11 @@ static function mmFilDst( cField, cProd )
 		cMsg += CEOL +'A filial atual não está entre as filiais selecionadas: o total exibido na grid só muda se a alteração também valer para alguma delas.'
 	endif
 
-	nOpc := Aviso( 'Mais de uma filial selecionada', cMsg, { 'Filial Atual', 'Filiais Selecionadas', 'Cancelar' }, 3 )
+	if ssWebOn()
+		nOpc := _nMMOpc		// Nova interface: escolha feita na página antes da gravação
+	else
+		nOpc := Aviso( 'Mais de uma filial selecionada', cMsg, { 'Filial Atual', 'Filiais Selecionadas', 'Cancelar' }, 3 )
+	endif
 	if nOpc == 1
 		aFilDst := { cFilAnt }
 	elseif nOpc == 2
@@ -13039,14 +13113,16 @@ return cName
 /*/{Protheus.doc} alterFil
 Função executada na troca de filial na tela do carrinho de compra
 @type function
-@version 1.0
+@version 28.0005
 @author Jean Carlos Pandolfo Saggin
 @since 12/17/2024
 @param oBrowse, object, objeto do browse
 @param cFil, character, filial selecionadda
 /*/
 static function alterFil( oBrowse, cCbo, cGetFor, cGetLoj )
-	Local aCarrinho := getCarrinho( cGetFor, cGetLoj, cCbo )
+	// O cabeçalho do carrinho vai junto para o ponto de entrada PEPNC02 localizar e preencher os campos customizados
+	// (sem ele, a recarga do carrinho deixava esses campos vazios)
+	Local aCarrinho := getCarrinho( cGetFor, cGetLoj, cCbo, aHeaCar )
 	oBrowse:aCols := aClone( aCarrinho )
 	oBrowse:ForceRefresh()
 return Nil
@@ -13830,8 +13906,13 @@ static function avEntCen( lPergunta )
 					AllTrim( cFilAnt ) +', ou volte o parâmetro MV_X_PNC23 para 1 (entrega distribuída: cada filial recebe a sua demanda).'
 
 		if lPergunta
-			lSegue := MsgYesNo( cFalha +'<br><br>'+ cConseq +'<br><br>'+ cSolucao +'<br><br>Deseja gerar o '+ cDoc +' mesmo assim?',;
-								'Entrega centralizada' )
+			if ssWebOn()
+				// Nova interface: a confirmação foi feita na página antes da geração
+				lSegue := _lWebOk
+			else
+				lSegue := MsgYesNo( cFalha +'<br><br>'+ cConseq +'<br><br>'+ cSolucao +'<br><br>Deseja gerar o '+ cDoc +' mesmo assim?',;
+									'Entrega centralizada' )
+			endif
 		else
 			// Avisa uma única vez para cada combinação de filiais e modo de cálculo
 			for nX := 1 to len( _aFil )
@@ -13840,7 +13921,11 @@ static function avEntCen( lPergunta )
 			cChave := aConfig[33] +'|'+ cChave
 			if Type( 'cAvEntCen' ) == 'C' .and. ! cChave == cAvEntCen
 				cAvEntCen := cChave
-				hlp( 'ENTREGA CENTRALIZADA', cFalha +' '+ cConseq, cSolucao )
+				if ssWebOn()
+					cSSAvEC := cFalha +' '+ cConseq +' '+ cSolucao		// Exibido pela página
+				else
+					hlp( 'ENTREGA CENTRALIZADA', cFalha +' '+ cConseq, cSolucao )
+				endif
 			endif
 		endif
 
@@ -15783,9 +15868,4192 @@ static function btnOpRefr()
 	DBSelectArea( 'TMPSC2' )
 	TMPSC2->( DBGoTop() )
 	DBEval( {|| iif( !TMPSC2->( Deleted() ), nPAs++, Nil ) } )
-	oBtnOPs:CCAPTION := cValToChar( nPAs ) + " PA(s)"
-	oBtnOPs:NWIDTH   := Len( AllTrim( oBtnOPs:CCAPTION ))*10
-	oBtnOPs:Refresh()
+	if ValType( oBtnOPs ) == 'O'
+		oBtnOPs:CCAPTION := cValToChar( nPAs ) + " PA(s)"
+		oBtnOPs:NWIDTH   := Len( AllTrim( oBtnOPs:CCAPTION ))*10
+		oBtnOPs:Refresh()
+	endif
 	TMPSC2->( DBGoTop() )
 return Nil
 
+
+/*/{Protheus.doc} ssWebOn
+Indica se a rotina está em execução pela nova interface (parâmetro MV_X_PNC24 = 2). Usada pelas regras comuns às
+duas interfaces para trocar uma mensagem da tela pela resposta já dada na página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return logical, lWeb
+/*/
+static function ssWebOn()
+return Type( 'lSSWeb' ) == 'L' .and. lSSWeb
+
+/*/{Protheus.doc} ssColId
+Campo da grade de produtos em edição: na interface clássica, a coluna posicionada na grade; na nova interface, o
+campo informado pela página (a grade clássica fica oculta)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return character, cId
+/*/
+static function ssColId()
+
+	local cId := "" as character
+
+	if ssWebOn() .and. Type( '_cWebFld' ) == 'C' .and. ! Empty( _cWebFld )
+		cId := _cWebFld
+	else
+		cId := AllTrim( oBrwPro:GetColumn( oBrwPro:ColPos() ):GetID() )
+	endif
+
+return cId
+
+
+// =====================================================================================================================
+// NOVA INTERFACE (Opção A - Cockpit): HTML/CSS/JavaScript numa janela sem moldura com navegador embutido (TWebEngine) e
+// ponte JavaScript x AdvPL (TWebChannel), no mesmo padrão do TES2CT. Escolhida pelo parâmetro MV_X_PNC24
+// (1 = interface clássica, padrão; 2 = nova interface). O motor de cálculo e as regras continuam nas funções deste
+// fonte: a grade de produtos, a de fornecedores e o carrinho clássicos existem num painel oculto e são posicionados
+// pelas ações da página, para que a mesma regra valha nas duas interfaces.
+// Protocolo: a página envia jsToAdvpl('ss', {action, requestId, payload}) e recebe advplToJs('ss', {requestId, ok,
+// data, error}), sempre só com caracteres ASCII (acentos como \uXXXX).
+// =====================================================================================================================
+#define SS_DIRWEB   '/gmpaicom/web'
+#define SS_CANAL    'ss'
+
+/*/{Protheus.doc} ssWebMain
+Abre a nova interface do SmartSupply (Opção A - Cockpit) em tela cheia, sem barra de título nem rodapé (toda a área
+fica para a página): publica a página e os scripts (resources do RPO), conecta o canal com a página, cria no painel
+oculto a grade de produtos e a de fornecedores no padrão clássico (reaproveitadas pelas regras deste fonte) e aguarda o
+fechamento da janela, feito pelo botão Sair da página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param aCabFor, array, colunas da grade de fornecedores (carrinhos) montadas pela rotina principal
+/*/
+static function ssWebMain( aCabFor )
+
+	local aSize    := MsAdvSize() as array
+	local cUrl     := "" as character
+	local lMenu    := Type( 'oMainWnd' ) == 'O' as logical	// Executada a partir do menu do Protheus
+	local nX       := 0 as numeric
+
+	Private oSSCanal as object				// Canal JavaScript x AdvPL
+	Private oSSJan   as object				// Janela da nova interface (diálogo sem moldura ou TWindow)
+	Private oSSTim   as object				// Vigia da conexão com a página (TTimer)
+	Private lSSFech  := .F. as logical		// Fechamento já confirmado (pela página ou pela pergunta de fechamento)
+	Private lSSPing  := .F. as logical		// A página já se comunicou com o servidor
+	Private oSSWeb   as object				// Navegador embutido (TWebEngine)
+	Private oSSPanO  as object				// Painel oculto com os objetos clássicos reaproveitados
+	Private aSSArq   := {} as array			// Arquivos gravados no servidor para a publicação da página
+	Private lSSAbert := .F. as logical		// Janela aberta
+	Private lSSCarg  := .F. as logical		// Página carregada no navegador
+	Private aSSDocs  := {} as array			// Documentos gerados no último fechamento de carrinho: { tipo, filial, número }
+	Private _cWebFld := "" as character		// Campo editado pela página (U_PCOMVLD não depende da coluna da grade)
+	Private _nMMOpc  := 0 as numeric		// Resposta da página para "Filial Atual" (1) ou "Filiais Selecionadas" (2)
+	Private _lMMCont := .F. as logical		// Resposta da página ao aviso de alteração em outras filiais
+	Private _lWebOk  := .F. as logical		// Confirmação da página ao aviso de entrega centralizada
+	Private _lWebWf  := .F. as logical		// Resposta da página ao envio do workflow da solicitação ao comprador
+	Private oSSRot   as object				// Rótulos (IDs) por produto das filiais analisadas (U_JSROTIDS)
+	Private oSSIA    as object				// Último filtro por IA interpretado (U_JSAIFLT), aplicado somente pelo servidor
+	Private cSSCarK  := "" as character		// Fornecedor + loja do carrinho preparado para a página
+	Private cSSAvEC  := "" as character		// Aviso de entrega centralizada com cálculo individual, exibido pela página
+	// Carrinho aberto na página (mesmas variáveis do carrinho clássico - fCarCom)
+	Private oBrwCar  as object
+	Private oSSCbo   as object
+	Private aSSCbo   := {} as array
+	Private cCbo     := "" as character
+	Private cGetFor  := "" as character
+	Private cGetLoj  := "" as character
+	Private cGetCon  := "" as character
+	Private cGetDes  := "" as character
+	Private cGetMai  := "" as character
+	Private cContat  := "" as character
+	Private cGetCom  := "" as character
+	Private dGetEmi  := Date()
+	Private cCboFrt  := 'C'
+	Private nGetFre  := 0 as numeric
+	Private nPerFre  := 0 as numeric
+	Private nDescont := 0 as numeric
+	Private lPrice   := .T. as logical
+	Private cTransp  := "" as character
+	Private cTransLj := "" as character
+	Private nTotPed  := 0 as numeric
+	Private nTot1UN  := 0 as numeric
+	Private nTot2UN  := 0 as numeric
+	Private oTotal   as object
+	Private oTot1UN  as object
+	Private oTot2UN  as object
+
+	// Na nova interface os filtros de giro e o filtro rápido são aplicados na página: o servidor mantém todas as
+	// linhas da análise em aColPro (mesmo conteúdo de aFullPro)
+	lGir001  := .T.
+	lGir002  := .T.
+	lGir003  := .T.
+	lGir004  := .T.
+	lGir005  := .T.
+	nRadMenu := 1
+	// Gráfico e rótulo do painel de sazonalidade: objetos substitutos (o gráfico é desenhado pela página)
+	oDash    := SSMock():New()
+	oLblAna  := SSMock():New()
+
+	cUrl := ssPublic()
+	if Empty( cUrl )
+		Hlp( 'NOVA INTERFACE',;
+			 'Não foi possível publicar a nova interface do SmartSupply na pasta web do usuário.',;
+			 'Confira se os arquivos sspnl_* da pasta src/html foram compilados no RPO como resources. Para voltar à interface clássica, '+;
+			 'altere o parâmetro MV_X_PNC24 para 1.' )
+	else
+		oSSCanal := TWebChannel():New()
+		oSSCanal:bJsToAdvpl := {|oCanal, cChave, cValor| ssRecebe( cChave, cValor ) }
+		oSSCanal:connect()
+		FWLogMsg( 'INFO', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '01', 'Nova interface: porta do canal '+ cValToChar( oSSCanal:nPort ) +', página '+ cUrl )
+
+		// Janela sem barra de título e sem rodapé, maximizada, com o navegador ocupando toda a área (mesmo padrão das
+		// rotinas padrão do Protheus com conteúdo próprio em tela cheia): dentro do menu, diálogo sem moldura sobre a
+		// janela principal; fora dele, TWindow maximizada
+		if lMenu
+			DEFINE MSDIALOG oSSJan TITLE "" FROM 0, 0 TO aSize[6], aSize[5] COLORS 0, 16777215 PIXEL STYLE nOr( DS_SYSMODAL, WS_MAXIMIZEBOX, WS_POPUP ) OF oMainWnd
+			oSSJan:lMaximized := .T.
+		else
+			oSSJan := TWindow():New( 0, 0, aSize[6], aSize[5], AllTrim( SM0->M0_FILIAL ) +' | SmartSupply - Painel de Compras',,,,,,,,CLR_BLACK,CLR_WHITE,,,,,,,.F. )
+		endif
+		oSSJan:lEscClose := .F.
+		oSSJan:bValid    := {|| ssFecVal() }
+
+		// Painel oculto (1 x 1 pixel, coberto pelo navegador) com a grade de produtos e a de fornecedores clássicas
+		oSSPanO := TPanel():New( 0, 0, , oSSJan, , .T., , , , 1, 1 )
+		ssGrades( oSSPanO, aCabFor )
+
+		oSSWeb := TWebEngine():New( oSSJan, 0, 0, Int( aSize[5] / 2 ), Int( aSize[6] / 2 ), , oSSCanal:nPort )
+		oSSWeb:Align := CONTROL_ALIGN_ALLCLIENT
+		oSSWeb:bLoadFinished := {|oEngine, cUrlCarg| lSSCarg := .T. }
+		oSSWeb:Navigate( cUrl )
+
+		// A janela não tem botão de fechar próprio: se a página não se comunicar (navegador sem conexão com o canal),
+		// o vigia oferece o fechamento
+		oSSTim := TTimer():New( 60000, {|| ssVigia() }, oSSJan )
+		oSSTim:Activate()
+
+		lSSAbert := .T.
+		if lMenu
+			ACTIVATE MSDIALOG oSSJan ON INIT ssCargIni( cUrl )
+		else
+			oSSJan:bInit := {|| ssCargIni( cUrl ) }
+			oSSJan:Activate( "MAXIMIZED" )
+		endif
+		lSSAbert := .F.
+		// Ao fechar a janela o Protheus destrói os objetos dela (o próprio diálogo, o navegador, o painel oculto e o
+		// vigia) e as variáveis que apontavam para eles passam a valer Nil
+		if ValType( oSSTim ) == 'O'
+			oSSTim:lActive := .F.
+		endif
+
+		oSSCanal:disconnect()
+		FreeObj( oSSCanal )
+		oSSCanal := Nil
+	endif
+
+	for nX := 1 to len( aSSArq )
+		FErase( aSSArq[nX] )
+	next nX
+	aSSArq := {}
+
+return Nil
+
+/*/{Protheus.doc} ssFecVal
+Validação do fechamento da janela da nova interface: o fechamento pedido pela página (botão Sair, com as opções para
+os carrinhos já respondidas) segue direto; qualquer outro passa pela mesma validação da interface clássica
+(carrinhos em aberto)
+@type function
+@version 28.0002
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return logical, lFecha
+/*/
+static function ssFecVal()
+
+	if ! lSSFech .and. closeVld()
+		lSSFech := .T.
+	endif
+
+return lSSFech
+
+/*/{Protheus.doc} ssFecha
+Fecha a janela da nova interface
+@type function
+@version 28.0003
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+static function ssFecha()
+
+	if lSSAbert .and. ValType( oSSJan ) == 'O'
+		lSSFech  := .T.
+		lSSAbert := .F.
+		if ValType( oSSTim ) == 'O'
+			oSSTim:lActive := .F.
+		endif
+		oSSJan:End()
+	endif
+
+return Nil
+
+/*/{Protheus.doc} ssVigia
+Vigia da conexão com a página: se ela ainda não se comunicou com o servidor (navegador sem conexão com o canal),
+oferece o fechamento da janela, que não tem botão de fechar próprio
+@type function
+@version 28.0003
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+static function ssVigia()
+
+	if ValType( oSSTim ) == 'O'
+		oSSTim:lActive := .F.
+		if lSSAbert .and. ! lSSPing
+			if MsgYesNo( 'A nova interface do SmartSupply não respondeu. Deseja fechar a janela?'+ CEOL +;
+						 'Para usar a interface clássica, altere o parâmetro MV_X_PNC24 para 1.', 'SmartSupply' )
+				ssFecha()
+			elseif ValType( oSSTim ) == 'O'
+				oSSTim:lActive := .T.
+			endif
+		endif
+	endif
+
+return Nil
+
+/*/{Protheus.doc} ssCargIni
+Na inicialização da janela, abre a página somente quando a carga feita na criação ainda não terminou
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cUrl, character, endereço da página publicada
+/*/
+static function ssCargIni( cUrl )
+
+	if ! lSSCarg .and. ValType( oSSWeb ) == 'O'
+		oSSWeb:Navigate( cUrl )
+	endif
+
+return Nil
+
+/*/{Protheus.doc} ssPublic
+Grava no servidor (SS_DIRWEB) os resources da nova interface e os publica na pasta web do usuário (CpyF2Web). Cada
+arquivo recebe um sufixo único por thread e instante e a página passa a referenciar os nomes publicados. O script
+sspnl_init.js é gerado na hora com o contexto inicial (empresa, filial, usuário, configurações e listas) e as imagens
+entram na página como data URI
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return character, cUrl - endereço da página na pasta web do usuário (vazio quando não publicada)
+/*/
+static function ssPublic()
+
+	local aRecursos := { 'sspnl_index.html', 'sspnl_theme.css', 'sspnl_app.css', 'sstwebchannel.js', 'sspnl_init.js',;
+						 'sspnl_core.js', 'sspnl_ui.js', 'sspnl_dialogs.js', 'sspnl_app.js', 'sspnl_logo.png' } as array
+	local oIni     as object
+	local cHtml    := "" as character
+	local cConteu  := "" as character
+	local cId      := "" as character
+	local cMime    := "" as character
+	local cNome    := "" as character
+	local cPubli   := "" as character
+	local cUrl     := "" as character
+	local lOk      := .T. as logical
+	local nX       := 0 as numeric
+
+	cId := Lower( cValToChar( ThreadId() ) +'_'+ StrTran( Time(), ':', '' ) + StrZero( Int( ( Seconds() - Int( Seconds() ) ) * 1000 ), 3 ) )
+
+	if ! ExistDir( '/gmpaicom' )
+		MakeDir( '/gmpaicom' )
+	endif
+	if ! ExistDir( SS_DIRWEB )
+		MakeDir( SS_DIRWEB )
+	endif
+
+	cHtml := GetApoRes( aRecursos[1] )
+	if ValType( cHtml ) != 'C' .or. Empty( cHtml )
+		FWLogMsg( 'WARN', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '01', 'Nova interface: resource '+ aRecursos[1] +' ausente no RPO' )
+		lOk := .F.
+	endif
+
+	for nX := 2 to len( aRecursos )
+		if lOk
+			cNome  := Lower( aRecursos[nX] )
+			cPubli := StrTran( cNome, '.', '_'+ cId +'.', , 1 )
+			cMime  := ssMime( cNome )
+			if cNome == 'sspnl_init.js'
+				oIni    := ssIniCtx()
+				cConteu := 'window.SS_INIT = '+ ssJAsc( oIni:toJson() ) +';'
+				FreeObj( oIni )
+			else
+				cConteu := GetApoRes( cNome )
+			endif
+			if ! Empty( cMime )
+				// Imagem: embutida na página (data URI). Sem o resource, a página abre sem a imagem
+				if ValType( cConteu ) == 'C' .and. ! Empty( cConteu )
+					cHtml := StrTran( cHtml, '"'+ cNome +'"', '"data:'+ cMime +';base64,'+ Encode64( cConteu ) +'"' )
+				else
+					FWLogMsg( 'WARN', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '01', 'Nova interface: imagem '+ cNome +' ausente no RPO' )
+				endif
+			elseif ValType( cConteu ) != 'C' .or. Empty( cConteu )
+				FWLogMsg( 'WARN', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '01', 'Nova interface: resource '+ cNome +' ausente no RPO' )
+				lOk := .F.
+			elseif ! MemoWrite( SS_DIRWEB +'/'+ cPubli, cConteu )
+				lOk := .F.
+			else
+				aAdd( aSSArq, SS_DIRWEB +'/'+ cPubli )
+				if Empty( CpyF2Web( SS_DIRWEB +'/'+ cPubli, .T., .F., .F. ) )
+					lOk := .F.
+				else
+					cHtml := StrTran( cHtml, '"'+ cNome +'"', '"'+ cPubli +'"' )
+				endif
+			endif
+		endif
+	next nX
+
+	if lOk
+		cPubli := StrTran( Lower( aRecursos[1] ), '.', '_'+ cId +'.', , 1 )
+		if MemoWrite( SS_DIRWEB +'/'+ cPubli, cHtml )
+			aAdd( aSSArq, SS_DIRWEB +'/'+ cPubli )
+			cUrl := CpyF2Web( SS_DIRWEB +'/'+ cPubli, .T., .F., .F. )
+		endif
+	endif
+
+	if Empty( cUrl )
+		FWLogMsg( 'WARN', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '01', 'Nova interface: não foi possível publicar a página na pasta web do usuário (CpyF2Web)' )
+	endif
+
+return cUrl
+
+/*/{Protheus.doc} ssMime
+Tipo MIME de um resource de imagem pela extensão
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cNome, character, nome do resource
+@return character, cMime - vazio quando o resource não é imagem
+/*/
+static function ssMime( cNome )
+
+	local cExt  := Lower( SubStr( cNome, Rat( '.', cNome ) + 1 ) ) as character
+	local cMime := "" as character
+
+	do case
+	case cExt == 'png'
+		cMime := 'image/png'
+	case cExt == 'jpg' .or. cExt == 'jpeg'
+		cMime := 'image/jpeg'
+	case cExt == 'gif'
+		cMime := 'image/gif'
+	endcase
+
+return cMime
+
+/*/{Protheus.doc} ssRecebe
+Trata as mensagens enviadas pela página (TWebChannel:bJsToAdvpl): executa a ação, protege a janela de erros de
+execução (registrados no log do servidor e devolvidos à página) e devolve a resposta
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cChave, character, chave da mensagem (somente 'ss' é tratada)
+@param cValor, character, JSON {action, requestId, payload}
+/*/
+static function ssRecebe( cChave, cValor )
+
+	local oMsg    := JsonObject():New() as object
+	local oRet    as object
+	local oFalha  as object
+	local bErro   as codeblock
+	local cAcao   := "" as character
+	local cReqId  := "" as character
+	local cErro   := "" as character
+	local cPilha  := "" as character
+	local lOk     := .F. as logical
+	local xParser
+
+	if cChave == SS_CANAL
+		lSSPing := .T.
+		xParser := oMsg:FromJson( cValToChar( cValor ) )
+		if ValType( xParser ) != 'C'
+			cAcao  := cValToChar( oMsg['action'] )
+			cReqId := cValToChar( oMsg['requestId'] )
+			bErro  := ErrorBlock( {|oErr| oFalha := oErr, Break( oErr ) } )
+			Begin Sequence
+				oRet := ssAcao( cAcao, oMsg['payload'] )
+				lOk  := .T.
+			Recover
+				lOk    := .F.
+				cErro  := 'Falha ao processar a ação '+ cAcao +': '+ AllTrim( oFalha:Description )
+				cPilha := ssPilha( oFalha:ErrorStack )
+				FWLogMsg( 'ERROR', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '02', cErro + CEOL + oFalha:ErrorStack )
+			End Sequence
+			ErrorBlock( bErro )
+			// Regra de negócio não atendida: a mensagem vai em error e os demais dados da resposta seguem para a página
+			// (pendências, linhas a restaurar, telas a abrir); falha de execução devolve só a mensagem
+			if lOk .and. ValType( oRet ) == 'J' .and. oRet:hasProperty( '__erro' ) .and. ! Empty( oRet['__erro'] )
+				cErro := oRet['__erro']
+				lOk   := .F.
+			elseif ! lOk .or. ValType( oRet ) != 'J'
+				oRet := JsonObject():New()
+				// Falha de execução: a pilha de chamadas vai para os detalhes técnicos do aviso da página (diagnóstico)
+				if ! Empty( cPilha )
+					oRet['pilha'] := cPilha
+				endif
+			endif
+			ssEnviar( cReqId, lOk, oRet, cErro )
+			FreeObj( oRet )
+		endif
+	endif
+	FreeObj( oMsg )
+
+return Nil
+
+/*/{Protheus.doc} ssPilha
+Primeiras linhas da pilha de chamadas de uma falha (descrição, fonte e linha de cada chamada), exibidas nos detalhes
+técnicos do aviso de falha da página
+@type function
+@version 28.0006
+@author Jean Carlos Pandolfo Saggin
+@since 27/11/2026
+@param cPilha, character, pilha completa (ErrorStack)
+@return character, cRet
+/*/
+static function ssPilha( cPilha )
+
+	local aLin := {} as array
+	local cRet := "" as character
+	local nX   := 0 as numeric
+
+	if ValType( cPilha ) == 'C'
+		aLin := StrTokArr( StrTran( cPilha, Chr(13), '' ), Chr(10) )
+		for nX := 1 to Min( len( aLin ), 15 )
+			cRet += AllTrim( aLin[nX] ) + Chr(10)
+		next nX
+	endif
+
+return cRet
+
+/*/{Protheus.doc} ssEnviar
+Devolve à página a resposta de uma ação (advplToJs), somente com caracteres ASCII
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cReqId, character, identificador da requisição feita pela página
+@param lOk, logical, .T. quando a ação foi concluída
+@param oDados, object, dados da resposta (JsonObject)
+@param cErro, character, mensagem de erro (quando lOk = .F.)
+/*/
+static function ssEnviar( cReqId, lOk, oDados, cErro )
+
+	local oResp := JsonObject():New() as object
+
+	if lSSAbert .and. ValType( oSSCanal ) == 'O'
+		oResp['requestId'] := cReqId
+		oResp['ok']        := lOk
+		oResp['error']     := cErro
+		oResp['data']      := oDados
+		oSSCanal:advplToJs( SS_CANAL, ssJAsc( oResp:toJson() ) )
+	endif
+	FreeObj( oResp )
+
+return Nil
+
+/*/{Protheus.doc} ssJAsc
+Converte os caracteres não ASCII (CP-1252) de um texto JSON em escapes Unicode (\uXXXX). Copia os trechos ASCII de uma
+vez e só concatena nos caracteres especiais, para não degradar com textos grandes (mesma conversão do TES2CT)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cTexto, character, texto JSON
+@return character, cAscii - texto somente com caracteres ASCII
+/*/
+static function ssJAsc( cTexto )
+
+	local aMapa  := { 8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143,;
+					  144, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376 } as array
+	local cAscii := "" as character
+	local nAsc   := 0 as numeric
+	local nCod   := 0 as numeric
+	local nIni   := 1 as numeric
+	local nLen   := Len( cTexto ) as numeric
+	local nX     := 0 as numeric
+
+	for nX := 1 to nLen
+		nAsc := Asc( SubStr( cTexto, nX, 1 ) )
+		if nAsc >= 128
+			// 160 a 255 coincidem com o Unicode; 128 a 159 são os símbolos próprios do CP-1252
+			nCod := nAsc
+			if nAsc <= 159
+				nCod := aMapa[ nAsc - 127 ]
+			endif
+			cAscii += SubStr( cTexto, nIni, nX - nIni ) + '\u' + ssHexJs( nCod )
+			nIni := nX + 1
+		endif
+	next nX
+
+	if nIni == 1
+		cAscii := cTexto
+	elseif nIni <= nLen
+		cAscii += SubStr( cTexto, nIni )
+	endif
+
+return cAscii
+
+/*/{Protheus.doc} ssHexJs
+Número inteiro positivo em hexadecimal com 4 dígitos (minúsculos)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param nValor, numeric, número inteiro positivo
+@return character, cHex
+/*/
+static function ssHexJs( nValor )
+
+	local cDig := "0123456789abcdef" as character
+	local cRet := "" as character
+	local nX   := 0 as numeric
+
+	for nX := 1 to 4
+		cRet   := SubStr( cDig, ( nValor % 16 ) + 1, 1 ) + cRet
+		nValor := Int( nValor / 16 )
+	next nX
+
+return cRet
+
+/*/{Protheus.doc} ssTxtIn
+Converte para CP-1252 um texto recebido da página, quando ele vier em UTF-8
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param xTexto, variant, valor recebido
+@return character, cRet - texto em CP-1252 (vazio quando o valor não é texto)
+/*/
+static function ssTxtIn( xTexto )
+
+	local cRet := "" as character
+	local xDec
+
+	if ValType( xTexto ) == 'C'
+		cRet := xTexto
+		xDec := DecodeUTF8( xTexto )
+		if ValType( xDec ) == 'C' .and. ! ( Empty( xDec ) .and. ! Empty( xTexto ) )
+			cRet := xDec
+		endif
+	elseif ValType( xTexto ) == 'N'
+		cRet := cValToChar( xTexto )
+	endif
+
+return cRet
+
+/*/{Protheus.doc} ssNum
+Valor numérico recebido da página (texto com vírgula ou ponto, ou número)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param xValor, variant, valor recebido
+@return numeric, nRet
+/*/
+static function ssNum( xValor )
+
+	local nRet := 0 as numeric
+	local cVal := "" as character
+
+	if ValType( xValor ) == 'N'
+		nRet := xValor
+	elseif ValType( xValor ) == 'C'
+		cVal := AllTrim( xValor )
+		if At( ',', cVal ) > 0
+			cVal := StrTran( StrTran( cVal, '.', '' ), ',', '.' )
+		endif
+		nRet := Val( cVal )
+	endif
+
+return nRet
+
+/*/{Protheus.doc} ssDt
+Data no formato aaaa-mm-dd para a página (vazio quando a data está em branco)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param dData, date, data
+@return character, cRet
+/*/
+static function ssDt( dData )
+
+	local cRet := "" as character
+
+	if ValType( dData ) == 'D' .and. ! Empty( dData )
+		cRet := Transform( DtoS( dData ), '@R 9999-99-99' )
+	endif
+
+return cRet
+
+/*/{Protheus.doc} ssGrades
+Cria no painel oculto da nova interface a grade de fornecedores (carrinhos) e a grade de produtos com a mesma
+estrutura da interface clássica. As regras deste fonte posicionam e atualizam essas grades (oBrwPro:nAt, SetArray,
+UpdateBrowse) e continuam valendo sem alteração; a página recebe os dados delas
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPan, object, painel oculto
+@param aCabFor, array, colunas da grade de fornecedores
+/*/
+static function ssGrades( oPan, aCabFor )
+
+	local nRot    := 0 as numeric
+	local nRotCol := rotQtdCol() as numeric
+
+	oBrwFor := FWBrowse():New( oPan )
+	oBrwFor:SetDataTable()
+	oBrwFor:SetAlias( 'FORTMP' )
+	aEval( aCabFor, {|x| oBrwFor:AddColumn( aClone( x ) ) } )
+	oBrwFor:DisableReport()
+	oBrwFor:DisableConfig()
+	oBrwFor:Activate()
+
+	oBrwPro := FWBrowse():New( oPan )
+	oBrwPro:SetDataArray()
+	oBrwPro:SetArray( aColPro )
+	oBrwPro:DisableReport()
+	oBrwPro:AddMarkColumn( {|| 'LBNO' }, {|| Nil }, {|| Nil } )
+	for nRot := 1 to nRotCol
+		oBrwPro:AddStatusColumn( &("{|| rotCor( "+ cValToChar( nRot ) +" ) }"), {|| Nil } )
+	next nRot
+	oBrwPro:SetColumns( aHeaPro )
+	oBrwPro:Activate()
+
+return Nil
+
+
+/*/{Protheus.doc} ssIniCtx
+Contexto inicial da nova interface, gravado no script sspnl_init.js publicado com a página: empresa, filial, usuário,
+versão, configurações internas, filiais, perfis, rótulos, colunas da grade, filtros em uso e processo salvo
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oCtx (JsonObject)
+/*/
+static function ssIniCtx()
+
+	local oCtx    := JsonObject():New() as object
+	local oCfg    := JsonObject():New() as object
+	local oUsr    := JsonObject():New() as object
+	local oFil    as object
+	local oCol    as object
+	local oPfl    as object
+	local oRot    as object
+	local aFilEmp := getFilData( _aFil ) as array
+	local aPerfis := U_JSPFLCBO( cPerfil ) as array
+	local aRotLis := U_JSROTLIS() as array
+	local aLista  := {} as array
+	local cFilBkp := cFilAnt as character
+	local nX      := 0 as numeric
+
+	oCtx['empresa']      := AllTrim( cEmpAnt )
+	oCtx['empresaNome']  := AllTrim( SM0->M0_NOMECOM )
+	oCtx['filialAcesso'] := cFilAnt
+	oCtx['filialNome']   := AllTrim( SM0->M0_FILIAL )
+	oCtx['versao']       := U_JSGETVER()
+	oCtx['ucm']          := cLastRun
+	oCtx['ucr']          := cLastRev
+	oCtx['hoje']         := ssDt( Date() )
+	oCtx['dias']         := nSpinBx
+	oCtx['perfil']       := cPerfil
+	oCtx['tpDoc']        := _cPedSol
+
+	oUsr['cod']       := RetCodUsr()
+	oUsr['nome']      := AllTrim( UsrFullName( RetCodUsr() ) )
+	oUsr['admin']     := FWIsAdmin()
+	oUsr['podePreco'] := RetCodUsr() $ AllTrim( SuperGetMv( 'MV_X_PNC15',, '000000' ) ) .or. FWIsAdmin()
+	oCtx['usuario']   := oUsr
+
+	oCfg['PRJEST'] := aConfig[01]
+	oCfg['ITECRI'] := aConfig[02]
+	oCfg['ITEALT'] := aConfig[03]
+	oCfg['ITEMED'] := aConfig[04]
+	oCfg['ITEBAI'] := aConfig[05]
+	oCfg['ITESEM'] := aConfig[06]
+	oCfg['TIPANA'] := cCboAna
+	oCfg['QTDANA'] := nGetQtd
+	oCfg['INDCRI'] := aConfig[10]
+	oCfg['INDALT'] := aConfig[11]
+	oCfg['INDMED'] := aConfig[12]
+	oCfg['INDBAI'] := aConfig[13]
+	oCfg['TPDIAS'] := aConfig[15]
+	oCfg['TIPOS']  := AllTrim( aConfig[21] )
+	oCfg['EMSATU'] := aConfig[24] == 'S'
+	oCfg['CMT']    := aConfig[29] == 'S'
+	oCfg['MODNEC'] := aConfig[33]
+	oCfg['ENTCEN'] := AllTrim( SuperGetMv( 'MV_X_PNC23',, '1' ) )
+	oCfg['ROTCOL'] := rotQtdCol()
+	oCfg['IAFILTRO'] := iaAtiva()
+	oCfg['GPTP']   := SB1->( FieldPos( 'B1_XGPTP' ) ) > 0
+	oCfg['F3GRUPO'] := cFdGroup == 'B1_GRUPO'		// Pesquisa padrão do grupo de produtos no filtro
+	oCtx['cfg']    := oCfg
+
+	// Filiais da empresa, com o uso do indicador de produto (MV_ARQPROD) de cada uma
+	for nX := 1 to len( aFilEmp )
+		oFil := JsonObject():New()
+		oFil['cod']  := aFilEmp[nX][2]
+		oFil['nome'] := aFilEmp[nX][3]
+		cFilAnt := PadR( aFilEmp[nX][2], len( cFilBkp ) )
+		oFil['usaSBZ'] := U_JSUSASBZ()
+		aAdd( aLista, oFil )
+	next nX
+	cFilAnt := cFilBkp
+	oCtx['filiais'] := aLista
+	oCtx['filSel']  := ssTrimArr( _aFil )
+
+	aLista := {}
+	for nX := 1 to len( aPerfis )
+		oPfl := JsonObject():New()
+		oPfl['id']   := SubStr( aPerfis[nX], 1, At( '=', aPerfis[nX] ) - 1 )
+		oPfl['desc'] := SubStr( aPerfis[nX], At( '=', aPerfis[nX] ) + 1 )
+		aAdd( aLista, oPfl )
+	next nX
+	oCtx['perfis'] := aLista
+
+	aLista := {}
+	for nX := 1 to len( aRotLis )
+		oRot := JsonObject():New()
+		oRot['id']   := aRotLis[nX][1]
+		oRot['nome'] := aRotLis[nX][2]
+		oRot['cor']  := aRotLis[nX][3]
+		aAdd( aLista, oRot )
+	next nX
+	oCtx['rotulos'] := aLista
+
+	// Colunas da grade (mesma definição da interface clássica, inclusive campos de pontos de entrada)
+	aLista := {}
+	for nX := 1 to len( aHeaPro )
+		oCol := JsonObject():New()
+		oCol['id']  := AllTrim( aHeaPro[nX][17] )
+		oCol['t']   := AllTrim( aHeaPro[nX][1] )
+		oCol['tp']  := aHeaPro[nX][3]
+		oCol['dec'] := aHeaPro[nX][7]
+		oCol['ed']  := aHeaPro[nX][8]
+		aAdd( aLista, oCol )
+	next nX
+	oCtx['colunas'] := aLista
+
+	oCtx['filtros']   := ssFiltJs()
+	oCtx['restaurar'] := File( U_JSPATHSV() ) .and. aConfig[29] == 'S'
+
+return oCtx
+
+/*/{Protheus.doc} ssTrimArr
+Copia um vetor de textos sem espaços à direita (códigos de filial para a página)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param aOrig, array, vetor de textos
+@return array, aRet
+/*/
+static function ssTrimArr( aOrig )
+
+	local aRet := {} as array
+
+	aEval( aOrig, {|x| aAdd( aRet, AllTrim( x ) ) } )
+
+return aRet
+
+/*/{Protheus.doc} ssFiltJs
+Filtros da análise em uso (tela de filtro), para a página preencher a tela de filtro da nova interface
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oFil (JsonObject)
+/*/
+static function ssFiltJs()
+
+	local oFil := JsonObject():New() as object
+	local oRot := JsonObject():New() as object
+
+	oFil['nome']   := AllTrim( _aFilters[1] )
+	oFil['tipos']  := AllTrim( _aFilters[2] )
+	oFil['forn']   := AllTrim( _aFilters[3] )
+	oFil['grupo']  := AllTrim( _aFilters[4] )
+	oFil['prod']   := AllTrim( _aFilters[5] )
+	oFil['loja']   := AllTrim( _aFilters[6] )
+	oFil['gptp']   := ""
+	if ValType( _aFilters[7] ) == 'C'
+		oFil['gptp'] := AllTrim( _aFilters[7] )
+	endif
+	oRot['todos'] := aFilRot[1]
+	oRot['ids']   := aFilRot[2]
+	oRot['sem']   := aFilRot[3]
+	oFil['rot']    := oRot
+	oFil['iaTexto'] := AllTrim( cAITexto )
+	oFil['iaWhere'] := AllTrim( cAIWhere )
+
+return oFil
+
+/*/{Protheus.doc} ssLinhas
+Linhas da grade de produtos para a página: identificadores das colunas (aHeaPro) e, por produto, os valores na mesma
+ordem, seguidos da marcação (carrinho), do índice de giro e dos IDs dos rótulos; mais o nome fantasia de cada
+fornecedor presente na análise
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param aCods, array, (opcional) somente estes produtos; vazio = todos
+@return object, oRet (JsonObject)
+/*/
+static function ssLinhas( aCods )
+
+	local oRet   := JsonObject():New() as object
+	local oFor   := JsonObject():New() as object
+	local aCpo   := {} as array
+	local aLin   := {} as array
+	local aRows  := {} as array
+	local cChave := "" as character
+	local nX     := 0 as numeric
+
+	default aCods := {}
+
+	aEval( aHeaPro, {|x| aAdd( aCpo, AllTrim( x[17] ) ) } )
+	aAdd( aCpo, 'CHK' )
+	aAdd( aCpo, 'INC' )
+	aAdd( aCpo, 'ROT' )
+	oRet['f'] := aCpo
+
+	for nX := 1 to len( aColPro )
+		if len( aCods ) == 0 .or. aScan( aCods, {|x| AllTrim( x ) == AllTrim( aColPro[nX][nPosPrd] ) } ) > 0
+			aLin := ssLinha( nX )
+			aAdd( aRows, aLin )
+			cChave := aColPro[nX][nPosFor] + aColPro[nX][nPosLoj]
+			if ! Empty( cChave ) .and. ! oFor:hasProperty( AllTrim( cChave ) )
+				oFor[ AllTrim( cChave ) ] := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cChave, 'A2_NREDUZ' ) )
+			endif
+		endif
+	next nX
+	oRet['r']  := aRows
+	oRet['fn'] := oFor
+
+return oRet
+
+/*/{Protheus.doc} ssLinha
+Valores de uma linha da grade de produtos para a página (datas como aaaa-mm-dd, textos sem espaços à direita),
+seguidos da marcação, do índice de giro e dos IDs dos rótulos do produto
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param nLin, numeric, linha de aColPro
+@return array, aLin
+/*/
+static function ssLinha( nLin )
+
+	local aLin  := {} as array
+	local xVal
+	local nX    := 0 as numeric
+	local cProd := AllTrim( aColPro[nLin][nPosPrd] ) as character
+
+	for nX := 1 to len( aHeaPro )
+		xVal := aColPro[nLin][nX + 2]
+		if ValType( xVal ) == 'D'
+			xVal := ssDt( xVal )
+		elseif ValType( xVal ) == 'C'
+			xVal := AllTrim( xVal )
+		elseif ValType( xVal ) == 'U'
+			xVal := ""
+		endif
+		aAdd( aLin, xVal )
+	next nX
+	aAdd( aLin, aColPro[nLin][nPosChk] )
+	aAdd( aLin, aColPro[nLin][nPosInc] )
+	if ValType( oSSRot ) == 'J' .and. oSSRot:hasProperty( cProd )
+		aAdd( aLin, oSSRot[cProd] )
+	else
+		aAdd( aLin, {} )
+	endif
+
+return aLin
+
+/*/{Protheus.doc} ssCarts
+Resumo dos carrinhos por fornecedor (itens, total, lead time calculado e informado, filiais), produtos marcados e
+quantidade de produtos acabados aguardando produção
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oRet (JsonObject)
+/*/
+static function ssCarts()
+
+	local oRet   := JsonObject():New() as object
+	local oCar   as object
+	local aLista := {} as array
+	local aChave := {} as array
+	local aPrd   := {} as array
+	local aFils  := {} as array
+	local cChave := "" as character
+	local cFil   := "" as character
+	local nPos   := 0 as numeric
+	local nX     := 0 as numeric
+	local nPAs   := 0 as numeric
+
+	for nX := 1 to len( aCarFil )
+		cChave := aCarFil[nX][carPos('C7_FORNECE')] + aCarFil[nX][carPos('C7_LOJA')]
+		cFil   := AllTrim( aCarFil[nX][len(aCarFil[nX])] )
+		nPos   := aScan( aChave, {|x| x == cChave } )
+		if nPos == 0
+			aAdd( aChave, cChave )
+			aAdd( aPrd, {} )
+			aAdd( aFils, {} )
+			oCar := JsonObject():New()
+			oCar['key']      := AllTrim( cChave )
+			oCar['forn']     := aCarFil[nX][carPos('C7_FORNECE')]
+			oCar['loja']     := aCarFil[nX][carPos('C7_LOJA')]
+			oCar['nome']     := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cChave, 'A2_NOME' ) )
+			oCar['fantasia'] := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cChave, 'A2_NREDUZ' ) )
+			oCar['total']    := 0
+			oCar['ltCalc']   := 0
+			oCar['ltInf']    := 0
+			FORTMP->( DBSetOrder( 2 ) )
+			if FORTMP->( DBSeek( cChave ) )
+				oCar['ltCalc'] := FORTMP->LEADTIME
+			endif
+			if SA2->( FieldPos( 'A2_X_LTIME' ) ) > 0
+				oCar['ltInf'] := RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cChave, 'A2_X_LTIME' )
+			endif
+			aAdd( aLista, oCar )
+			nPos := len( aChave )
+		endif
+		aLista[nPos]['total'] := aLista[nPos]['total'] + aCarFil[nX][carPos('TOTAL')]
+		if aScan( aPrd[nPos], {|x| x == aCarFil[nX][carPos('C7_PRODUTO')] } ) == 0
+			aAdd( aPrd[nPos], aCarFil[nX][carPos('C7_PRODUTO')] )
+		endif
+		if aScan( aFils[nPos], {|x| x == cFil } ) == 0
+			aAdd( aFils[nPos], cFil )
+		endif
+	next nX
+
+	for nX := 1 to len( aLista )
+		aLista[nX]['itens'] := len( aPrd[nX] )
+		aLista[nX]['fils']  := aFils[nX]
+	next nX
+
+	if Select( 'TMPSC2' ) > 0
+		TMPSC2->( DBGoTop() )
+		while ! TMPSC2->( EOF() )
+			nPAs++
+			TMPSC2->( DBSkip() )
+		end
+	endif
+
+	oRet['lista'] := aLista
+	oRet['pas']   := nPAs
+
+return oRet
+
+/*/{Protheus.doc} ssPosic
+Posiciona a grade de produtos (oculta) no produto informado, para as regras que trabalham com a linha posicionada
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cProd, character, código do produto
+@return numeric, nLin - linha em aColPro (zero quando o produto não está na análise)
+/*/
+static function ssPosic( cProd )
+
+	local nLin := aScan( aColPro, {|x| AllTrim( x[nPosPrd] ) == AllTrim( cProd ) } ) as numeric
+
+	if nLin > 0
+		oBrwPro:GoTo( nLin )
+	endif
+
+return nLin
+
+/*/{Protheus.doc} ssDetal
+Detalhe do produto para a página: valores por filial analisada (sugestão, consumo, médias, mês atual, estoque mínimo e
+máximo com a origem SBZ/SB1, saldo, empenho, pedidos, duração e lead time) e fornecedores vinculados com preço e lead
+time
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cProd, character, código do produto
+@return object, oRet (JsonObject)
+/*/
+static function ssDetal( cProd )
+
+	local oRet    := JsonObject():New() as object
+	local oFil    as object
+	local oFor    as object
+	local aIdx    := {} as array
+	local aLista  := {} as array
+	local aSnp    := {} as array
+	local aMM     := {} as array
+	local cFil    := "" as character
+	local cAlias  := "" as character
+	local cProdP  := "" as character
+	local lUsaInd := mmUsaInd() as logical
+	local nLin    := ssPosic( cProd ) as numeric
+	local nX      := 0 as numeric
+
+	if nLin == 0
+		oRet['__erro'] := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+		return oRet
+	endif
+	cProdP := aColPro[nLin][nPosPrd]
+
+	aIdx := idxProd( cProdP )
+	for nX := 1 to len( aIdx )
+		cFil := _aProdFil[aIdx[nX]][len(_aProdFil[aIdx[nX]])]
+		aSnp := getSnpMed( cFil, cProdP )
+		aMM  := getMinMax( cFil, cProdP )
+		oFil := JsonObject():New()
+		oFil['fil']    := AllTrim( cFil )
+		oFil['nome']   := fName( cFil )
+		oFil['nec']    := _aProdFil[aIdx[nX]][nPosNec]
+		oFil['cons']   := _aProdFil[aIdx[nX]][nPosCon]
+		oFil['m12']    := aSnp[1]
+		oFil['m6']     := aSnp[2]
+		oFil['m3']     := aSnp[3]
+		oFil['ant']    := aSnp[4]
+		oFil['atual']  := getMedia( cFil, cProdP, 1 )
+		oFil['emin']   := aMM[1]
+		oFil['emax']   := aMM[2]
+		oFil['orig']   := Left( mmChave( cFil, cProdP, lUsaInd ), 3 )
+		oFil['saldo']  := _aProdFil[aIdx[nX]][nPosEmE]
+		oFil['emp']    := _aProdFil[aIdx[nX]][nPosVen]
+		oFil['comp']   := _aProdFil[aIdx[nX]][nPosQtd]
+		oFil['sol']    := _aProdFil[aIdx[nX]][nPosSol]
+		oFil['dur']    := _aProdFil[aIdx[nX]][nPosDur]
+		oFil['durPrv'] := _aProdFil[aIdx[nX]][nPosDuP]
+		oFil['lt']     := _aProdFil[aIdx[nX]][nPosLdT]
+		aAdd( aLista, oFil )
+	next nX
+	oRet['fil'] := aLista
+
+	aLista := {}
+	cAlias := MPSysOpenQuery( querySupplyers( aColPro, oBrwPro ) )
+	while ! ( cAlias )->( EOF() )
+		oFor := JsonObject():New()
+		oFor['forn']   := ( cAlias )->A5_FORNECE
+		oFor['loja']   := ( cAlias )->A5_LOJA
+		oFor['nome']   := AllTrim( ( cAlias )->A2_NOME )
+		oFor['codPrf'] := AllTrim( ( cAlias )->A5_CODPRF )
+		oFor['preco']  := priceSupplier( cProdP, ( cAlias )->A5_FORNECE, ( cAlias )->A5_LOJA )
+		oFor['ltCalc'] := calcLt( cProdP, ( cAlias )->A5_FORNECE, ( cAlias )->A5_LOJA )
+		oFor['ltInf']  := ( cAlias )->LDTIMEI
+		oFor['atual']  := ( cAlias )->A5_FORNECE + ( cAlias )->A5_LOJA == aColPro[nLin][nPosFor] + aColPro[nLin][nPosLoj]
+		aAdd( aLista, oFor )
+		( cAlias )->( DBSkip() )
+	end
+	( cAlias )->( DBCloseArea() )
+	oRet['forn'] := aLista
+	oRet['linha'] := ssLinha( nLin )
+
+return oRet
+
+/*/{Protheus.doc} ssSaz
+Histórico de consumo do produto para o gráfico da página: executa a mesma rotina do gráfico da interface clássica
+(fLoadAna) com o tipo, a quantidade de períodos e a filial pedidos, recolhendo as séries no objeto substituto do
+gráfico (SSMock, criado na abertura da nova interface) em vez de desenhá-las
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cProd, character, código do produto
+@param cTipo, character, tipo do período (1=Diário 2=Semanal 3=Mensal 4=Misto)
+@param nQtd, numeric, quantidade de períodos
+@param cFilG, character, filial do gráfico (YY = filiais da análise, XX = todas, ou o código da filial)
+@return object, oRet (JsonObject) - labels, values e unidade
+/*/
+static function ssSaz( cProd, cTipo, nQtd, cFilG )
+
+	local oRet    := JsonObject():New() as object
+	local aLbl    := {} as array
+	local aVal    := {} as array
+	local cAnaBkp := cCboAna as character
+	local nQtdBkp := nGetQtd as numeric
+	local cFilBkp := cCboFil as character
+	local nX      := 0 as numeric
+
+	if ssPosic( cProd ) == 0
+		oRet['__erro'] := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+		return oRet
+	endif
+
+	cCboAna := cTipo
+	nGetQtd := nQtd
+	cCboFil := cFilG
+	fLoadAna()
+	for nX := 1 to len( oDash:aSeries )
+		aAdd( aLbl, oDash:aSeries[nX][1] )
+		aAdd( aVal, oDash:aSeries[nX][2] )
+	next nX
+	oRet['labels'] := aLbl
+	oRet['values'] := aVal
+	oRet['unid']   := oLblAna:cCaption
+	cCboAna := cAnaBkp
+	nGetQtd := nQtdBkp
+	cCboFil := cFilBkp
+
+return oRet
+
+/*/{Protheus.doc} SSMock
+Objeto substituto dos controles visuais da interface clássica que não existem na nova interface (gráfico e rótulo do
+painel de sazonalidade): aceita as mesmas chamadas, sem desenhar nada, e guarda as séries para a página
+@type class
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+Class SSMock
+
+	Data aSeries
+	Data cCaption
+	Data cPicture
+
+	Method New() Constructor
+	Method Activate()
+	Method DeActivate()
+	Method SetPicture( cPict )
+	Method AddSerie( cTitulo, nValor )
+	Method Refresh()
+
+EndClass
+
+/*/{Protheus.doc} New
+Construtor do objeto substituto
+@type method
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, self
+/*/
+Method New() Class SSMock
+
+	::aSeries  := {}
+	::cCaption := ""
+	::cPicture := ""
+
+Return Self
+
+/*/{Protheus.doc} Activate
+Sem efeito (o gráfico é desenhado pela página)
+@type method
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+Method Activate() Class SSMock
+Return Nil
+
+/*/{Protheus.doc} DeActivate
+Limpa as séries recolhidas
+@type method
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+Method DeActivate() Class SSMock
+
+	::aSeries := {}
+
+Return Nil
+
+/*/{Protheus.doc} SetPicture
+Guarda a máscara dos valores
+@type method
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cPict, character, máscara
+/*/
+Method SetPicture( cPict ) Class SSMock
+
+	::cPicture := cPict
+
+Return Nil
+
+/*/{Protheus.doc} AddSerie
+Recolhe uma série (rótulo e valor) do gráfico
+@type method
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cTitulo, character, rótulo da barra
+@param nValor, numeric, valor
+/*/
+Method AddSerie( cTitulo, nValor ) Class SSMock
+
+	aAdd( ::aSeries, { cTitulo, nValor } )
+
+Return Nil
+
+/*/{Protheus.doc} Refresh
+Sem efeito
+@type method
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+Method Refresh() Class SSMock
+Return Nil
+
+/*/{Protheus.doc} ssAcao
+Despacha a ação pedida pela página da nova interface para a função que a executa. Toda resposta é um JsonObject;
+quando a ação não pode ser concluída por uma regra de negócio, a função devolve a mensagem na propriedade __erro
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cAcao, character, nome da ação
+@param oPay, object, parâmetros da ação (JsonObject)
+@return object, oRet (JsonObject)
+/*/
+static function ssAcao( cAcao, oPay )
+
+	local oRet as object
+
+	if ValType( oPay ) != 'J'
+		oPay := JsonObject():New()
+	endif
+
+	do case
+	case cAcao == 'ping'
+		oRet := JsonObject():New()
+		oRet['ok'] := .T.
+	case cAcao == 'restaurar'
+		oRet := ssRestaur( oPay )
+	case cAcao == 'carga'
+		oRet := ssCarga( .T. )
+	case cAcao == 'filtro'
+		oRet := ssFiltro( oPay )
+	case cAcao == 'iaInterp'
+		oRet := ssIAInt( oPay )
+	case cAcao == 'iaAplica'
+		oRet := ssIAApl()
+	case cAcao == 'dias'
+		nSpinBx := Min( Max( Int( ssNum( oPay['dias'] ) ), 1 ), 360 )
+		oRet := ssCarga( .T. )
+	case cAcao == 'perfil'
+		oRet := ssPerfil( oPay )
+	case cAcao == 'filiais'
+		oRet := ssFiliais( oPay )
+	case cAcao == 'marcar'
+		oRet := ssMarcar( oPay )
+	case cAcao == 'marcarTodos'
+		oRet := ssMarcaT( oPay )
+	case cAcao == 'editar'
+		oRet := ssEditar( oPay )
+	case cAcao == 'mmInfo'
+		oRet := ssMMInfo( oPay )
+	case cAcao == 'qtdFil'
+		oRet := ssQtdFil( oPay )
+	case cAcao == 'desfazer'
+		oRet := ssDesfaz( oPay )
+	case cAcao == 'detalhe'
+		oRet := ssDetal( ssTxtIn( oPay['cod'] ) )
+	case cAcao == 'saz'
+		oRet := ssSaz( ssTxtIn( oPay['cod'] ), ssTxtIn( oPay['tipo'] ), Int( ssNum( oPay['qtd'] ) ), ssTxtIn( oPay['fil'] ) )
+	case cAcao == 'fornBusca'
+		oRet := ssFornBus( oPay )
+	case cAcao == 'trocaForn'
+		oRet := ssTrocaFor( oPay )
+	case cAcao == 'fornRemove'
+		oRet := ssFornRem( oPay )
+	case cAcao == 'f3'
+		oRet := ssF3( oPay )
+	case cAcao == 'f3busca'
+		oRet := ssF3Bus( oPay )
+	case cAcao == 'carAbrir'
+		oRet := ssCarAbre( oPay )
+	case cAcao == 'carItem'
+		oRet := ssCarItem( oPay )
+	case cAcao == 'carRep'
+		oRet := ssCarRep( oPay )
+	case cAcao == 'carDel'
+		oRet := ssCarDel( oPay )
+	case cAcao == 'carCab'
+		oRet := ssCarCab( oPay )
+	case cAcao == 'carGerar'
+		oRet := ssCarGera( oPay )
+	case cAcao == 'carEsvazia'
+		oRet := ssCarVaz()
+	case cAcao == 'pedImp'
+		oRet := ssPedImp( oPay )
+	case cAcao == 'pedMail'
+		oRet := ssPedMail( oPay )
+	case cAcao == 'pedidos'
+		oRet := ssPedidos( oPay )
+	case cAcao == 'solic'
+		oRet := ssSolic( oPay )
+	case cAcao == 'ops'
+		oRet := ssOps( oPay )
+	case cAcao == 'empenhos'
+		oRet := ssEmpen( oPay )
+	case cAcao == 'entradas'
+		oRet := ssEntrad( oPay )
+	case cAcao == 'saidas'
+		oRet := ssSaidas( oPay )
+	case cAcao == 'nativo'
+		oRet := ssNativo( oPay )
+	case cAcao == 'salvar'
+		oRet := ssSalvar()
+	case cAcao == 'sair'
+		oRet := ssSair( oPay )
+	otherwise
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'Ação desconhecida: '+ cAcao
+	endcase
+
+return oRet
+
+/*/{Protheus.doc} ssInfo
+Situação geral da análise para a página: dias de projeção, perfil, filiais, filtros, últimos cálculos, entrega
+centralizada, tipo de documento, produtos acabados aguardando produção e aviso pendente de entrega centralizada
+@type function
+@version 28.0004
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oInf (JsonObject)
+/*/
+static function ssInfo()
+
+	local oInf := JsonObject():New() as object
+
+	oInf['dias']    := nSpinBx
+	oInf['perfil']  := AllTrim( cPerfil )
+	oInf['filSel']  := ssTrimArr( _aFil )
+	oInf['filtros'] := ssFiltJs()
+	// Grade limpa sem pesquisa (filtro cancelado): a página orienta o usuário a escolher os produtos no filtro
+	oInf['semFiltro'] := ValType( _aFilters[len(_aFilters)] ) == 'L' .and. _aFilters[len(_aFilters)]
+	oInf['ucm']     := AllTrim( SuperGetMv( 'MV_X_PNC12',, "" ) )
+	oInf['ucr']     := AllTrim( U_JSLASTREV( cFilAnt ) )
+	oInf['entCent'] := entCent()
+	oInf['tpDoc']   := _cPedSol
+	oInf['aviso']   := cSSAvEC
+	cSSAvEC := ""
+
+return oInf
+
+/*/{Protheus.doc} ssCarga
+Executa a análise (mesma rotina do F5 da interface clássica) e devolve todas as linhas da grade, os carrinhos e a
+situação geral da análise
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param lExec, logical, .T. executa a análise; .F. só devolve os dados já carregados
+@return object, oRet (JsonObject)
+/*/
+static function ssCarga( lExec )
+
+	local oRet := JsonObject():New() as object
+
+	default lExec := .T.
+
+	if lExec
+		Processa( {|lEnd| fLoadInf( , , @lEnd ) }, 'Aguarde!', 'Analisando dados do MRP...', .T. )
+	endif
+	ssRotIds()
+	oRet['dados'] := ssLinhas()
+	oRet['carts'] := ssCarts()
+	oRet['info']  := ssInfo()
+
+return oRet
+
+/*/{Protheus.doc} ssRotIds
+Atualiza o mapa de rótulos (IDs) por produto das filiais analisadas, enviado à página em cada linha da grade
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+static function ssRotIds()
+
+	if ValType( oSSRot ) == 'J'
+		FreeObj( oSSRot )
+	endif
+	oSSRot := U_JSROTIDS( rotFilSB1() )
+
+return Nil
+
+/*/{Protheus.doc} ssResp
+Resposta padrão das ações que alteram produtos: as linhas alteradas da grade (ou todas) e os carrinhos
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param aCods, array, códigos dos produtos alterados (vazio = todos)
+@param cMsg, character, (opcional) mensagem de sucesso para a página
+@return object, oRet (JsonObject)
+/*/
+static function ssResp( aCods, cMsg )
+
+	local oRet := JsonObject():New() as object
+
+	default aCods := {}
+	default cMsg  := ""
+
+	oRet['dados'] := ssLinhas( aCods )
+	oRet['parcial'] := len( aCods ) > 0
+	oRet['carts'] := ssCarts()
+	oRet['msg']   := cMsg
+	if ! Empty( cSSAvEC )
+		oRet['aviso'] := cSSAvEC
+		cSSAvEC := ""
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssSync
+Copia a linha da grade (aColPro) para o vetor completo da análise (aFullPro), que é a base dos filtros e das
+recargas parciais
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param nLin, numeric, linha de aColPro
+/*/
+static function ssSync( nLin )
+
+	local nFul := 0 as numeric
+
+	if nLin > 0 .and. nLin <= len( aColPro )
+		nFul := aScan( aFullPro, {|x| x[nPosPrd] == aColPro[nLin][nPosPrd] } )
+		if nFul > 0
+			aFullPro[nFul] := aClone( aColPro[nLin] )
+		endif
+	endif
+
+return Nil
+
+/*/{Protheus.doc} ssRestaur
+Processo de compra salvo ("Continuar mais tarde"): restaura filtros, filtro por IA, rótulos, filiais e carrinhos
+(mesma recuperação da interface clássica) ou descarta o arquivo salvo
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { restaurar: .T./.F. }
+@return object, oRet (JsonObject) - filtros e filiais restaurados
+/*/
+static function ssRestaur( oPay )
+
+	local oRet    := JsonObject():New() as object
+	local aIASav  := {} as array
+	local aRotSav := {} as array
+
+	lFilFirst := .F.
+	if File( U_JSPATHSV() )
+		if ValType( oPay['restaurar'] ) == 'L' .and. oPay['restaurar']
+			_aFilters := loadSaved( 'filters' )
+			aIASav    := loadSaved( 'filtro_ia' )
+			if len( aIASav ) == 2 .and. iaAtiva()
+				cAITexto := aIASav[1]
+				cAIWhere := aIASav[2]
+			endif
+			aRotSav := loadSaved( 'rotulos' )
+			if len( aRotSav ) == 3 .and. ValType( aRotSav[1] ) == 'L' .and. ValType( aRotSav[2] ) == 'A' .and. ValType( aRotSav[3] ) == 'L'
+				aFilRot := aRotSav
+			endif
+			_aFil   := loadSaved( 'filiais' )
+			aCarCom := loadSaved( 'carrinho' )
+			aEval( aCarCom, {|x| checkForn( x[carPos('C7_FORNECE')], x[carPos('C7_LOJA')] ) } )
+			aCarFil := loadSaved( 'carrinho_filial' )
+			if entCent()
+				cenCar()
+			endif
+			oRet['restaurado'] := .T.
+		else
+			fErase( U_JSPATHSV() )
+			oRet['restaurado'] := .F.
+		endif
+	endif
+	oRet['info'] := ssInfo()
+
+return oRet
+
+/*/{Protheus.doc} ssFiltro
+Filtro tradicional de seleção de produtos (nome, tipos, fornecedor, grupo, produto, grupo de preço e rótulos):
+grava os filtros no processo salvo, descarta o filtro por IA e executa a análise. Com "vazio" (filtro cancelado
+depois do "Limpar tudo" ou na abertura da rotina), a grade fica limpa sem pesquisar os produtos
+@type function
+@version 28.0004
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, filtros informados na página e, opcionalmente, vazio = .T.
+@return object, oRet (JsonObject)
+/*/
+static function ssFiltro( oPay )
+
+	local oRot   as object
+	local aIds   := {} as array
+	local nX     := 0 as numeric
+	local lVazio := ValType( oPay['vazio'] ) == 'L' .and. oPay['vazio'] as logical
+
+	_aFilters[1] := PadR( Upper( ssTxtIn( oPay['nome'] ) ), 200, ' ' )
+	_aFilters[2] := PadR( Upper( ssTxtIn( oPay['tipos'] ) ), 200, ' ' )
+	_aFilters[3] := PadR( Upper( ssTxtIn( oPay['forn'] ) ), TAMSX3('A2_COD')[1], ' ' )
+	_aFilters[4] := PadR( Upper( ssTxtIn( oPay['grupo'] ) ), TAMSX3(cFdGroup)[1], ' ' )
+	_aFilters[5] := PadR( Upper( ssTxtIn( oPay['prod'] ) ), TAMSX3('B1_COD')[1], ' ' )
+	_aFilters[6] := PadR( Upper( ssTxtIn( oPay['loja'] ) ), TAMSX3('A2_LOJA')[1], ' ' )
+	if SB1->( FieldPos( 'B1_XGPTP' ) ) > 0
+		_aFilters[7] := PadR( Upper( ssTxtIn( oPay['gptp'] ) ), TAMSX3('B1_XGPTP')[1], ' ' )
+	endif
+	// Grade limpa sem pesquisa: mesma trava do Cancelar do filtro da interface clássica (a leitura dos produtos em
+	// U_JSQRYINF não traz registros) até o usuário aplicar um novo filtro
+	_aFilters[len(_aFilters)] := lVazio
+
+	oRot := oPay['rot']
+	if ValType( oRot ) == 'J'
+		if ValType( oRot['ids'] ) == 'A'
+			for nX := 1 to len( oRot['ids'] )
+				aAdd( aIds, ssNum( oRot['ids'][nX] ) )
+			next nX
+		endif
+		aFilRot := { ValType( oRot['todos'] ) != 'L' .or. oRot['todos'], aIds, ValType( oRot['sem'] ) != 'L' .or. oRot['sem'] }
+	endif
+
+	// Filtro tradicional substitui o filtro por IA
+	cAITexto := ""
+	cAIWhere := ""
+	saveData( 'filters', _aFilters )
+	saveData( 'filtro_ia' )
+	saveData( 'rotulos' )
+
+return ssCarga( .T. )
+
+/*/{Protheus.doc} ssIAInt
+Filtro por IA (MV_X_PNC21): interpreta a descrição digitada (U_JSAIFLT) e devolve o entendimento para a página
+confirmar. A expressão validada fica guardada no servidor e só ela é aplicada (a página nunca envia SQL)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { texto }
+@return object, oRet (JsonObject)
+/*/
+static function ssIAInt( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local cTexto := AllTrim( ssTxtIn( oPay['texto'] ) ) as character
+	local cTipos := "" as character
+
+	if ValType( oSSIA ) == 'J'
+		FreeObj( oSSIA )
+	endif
+	oSSIA := Nil
+
+	if ! iaAtiva()
+		oRet['__erro'] := 'O filtro por IA não está habilitado nesta filial (parâmetro MV_X_PNC21).'
+	elseif Empty( cTexto )
+		oRet['__erro'] := 'Descreva o filtro desejado antes de confirmar.'
+	else
+		oSSIA := U_JSAIFLT( cTexto )
+		if ValType( oSSIA ) != 'J'
+			oSSIA := Nil
+			oRet['__erro'] := 'Não foi possível interpretar a descrição. Tente descrever de outra forma.'
+		else
+			cTipos := oSSIA['tipos']
+			if Empty( cTipos )
+				cTipos := AllTrim( aConfig[21] )
+			endif
+			oSSIA['_texto'] := cTexto
+			oSSIA['_tipos'] := cTipos
+			oRet['explicacao'] := oSSIA['explicacao']
+			oRet['fornome']    := oSSIA['fornome']
+			oRet['tipos']      := cTipos
+			oRet['where']      := oSSIA['where']
+		endif
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssIAApl
+Aplica o último filtro por IA interpretado (mesmo preenchimento dos filtros da interface clássica) e executa a
+análise
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oRet (JsonObject)
+/*/
+static function ssIAApl()
+
+	local oRet as object
+
+	if ValType( oSSIA ) != 'J'
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'Interprete o filtro antes de aplicá-lo.'
+	else
+		_aFilters[1] := Space( 200 )
+		_aFilters[2] := PadR( oSSIA['_tipos'], 200, ' ' )
+		_aFilters[3] := PadR( oSSIA['fornecedor'], TAMSX3('A2_COD')[1], ' ' )
+		_aFilters[4] := Space( TAMSX3(cFdGroup)[1] )
+		_aFilters[5] := Space( TAMSX3('B1_COD')[1] )
+		_aFilters[6] := PadR( oSSIA['loja'], TAMSX3('A2_LOJA')[1], ' ' )
+		if SB1->( FieldPos( 'B1_XGPTP' ) ) > 0
+			_aFilters[7] := Space( TAMSX3('B1_XGPTP')[1] )
+		endif
+		_aFilters[len(_aFilters)] := .F.
+		cAITexto := oSSIA['_texto']
+		cAIWhere := oSSIA['where']
+		saveData( 'filters', _aFilters )
+		saveData( 'filtro_ia' )
+		oRet := ssCarga( .T. )
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssPerfil
+Troca o perfil de cálculo da análise e recalcula a sugestão em memória (mesma rotina da troca no combo da
+interface clássica)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { id }
+@return object, oRet (JsonObject)
+/*/
+static function ssPerfil( oPay )
+
+	local oRet as object
+	local cId  := AllTrim( ssTxtIn( oPay['id'] ) ) as character
+
+	if Empty( U_JSPFLFRM( cId ) )
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'O perfil de cálculo '+ cId +' não existe ou está sem fórmula.'
+	else
+		cPerfil := cId
+		hFormula := Nil
+		pflTroca()
+		oRet := ssCarga( .F. )
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssFiliais
+Filiais da análise (compra multi-filial): grava a escolha nas preferências do usuário e no processo salvo e
+executa a análise
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { fils: [códigos] }
+@return object, oRet (JsonObject)
+/*/
+static function ssFiliais( oPay )
+
+	local oRet    as object
+	local aFilEmp := getFilData( {} ) as array
+	local aSel    := {} as array
+	local nPos    := 0 as numeric
+	local nX      := 0 as numeric
+
+	if ValType( oPay['fils'] ) == 'A'
+		for nX := 1 to len( oPay['fils'] )
+			nPos := aScan( aFilEmp, {|x| AllTrim( x[2] ) == AllTrim( ssTxtIn( oPay['fils'][nX] ) ) } )
+			if nPos > 0
+				aAdd( aSel, aFilEmp[nPos][2] )
+			endif
+		next nX
+	endif
+
+	if len( aSel ) == 0
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'Selecione pelo menos uma filial para a análise.'
+	else
+		_aFil := aSel
+		filPrefSv( _aFil )
+		saveData()
+		oRet := ssCarga( .T. )
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssMarcar
+Marca ou desmarca o produto para compra (carrinho do fornecedor) ou produção (PA), com as mesmas regras da
+marcação da interface clássica. As validações que abririam mensagens são feitas antes e devolvidas à página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, on }
+@return object, oRet (JsonObject)
+/*/
+static function ssMarcar( oPay )
+
+	local oRet  as object
+	local cProd := ssTxtIn( oPay['cod'] ) as character
+	local nLin  := ssPosic( cProd ) as numeric
+	local lOn   := .T. as logical
+	local cErro := "" as character
+
+	if ValType( oPay['on'] ) == 'L'
+		lOn := oPay['on']
+	endif
+
+	if nLin == 0
+		cErro := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+	elseif aColPro[nLin][nPosChk] != lOn
+		cErro := ssMarcVal( nLin, lOn )
+		if Empty( cErro )
+			fMarkPro()
+			ssSync( nLin )
+		endif
+	endif
+
+	if Empty( cErro )
+		oRet := ssResp( { cProd } )
+	else
+		oRet := JsonObject():New()
+		oRet['__erro'] := cErro
+		if 'fornecedor' $ cErro
+			oRet['abre'] := 'fornecedores'
+		endif
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssMarcVal
+Validações da marcação do produto feitas antes de fMarkPro (que abriria mensagens na tela): quantidade a comprar
+maior que zero e fornecedor definido quando o documento gerado é pedido de compra
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param nLin, numeric, linha de aColPro
+@param lOn, logical, .T. = marcar
+@return character, cErro - vazio quando a marcação pode seguir
+/*/
+static function ssMarcVal( nLin, lOn )
+
+	local cErro := "" as character
+
+	if lOn
+		if ! aColPro[nLin][nPosNec] > 0
+			cErro := 'A quantidade a ser comprada/produzida do produto '+ AllTrim( aColPro[nLin][nPosPrd] ) +' é zero. '+;
+					 'Informe a quantidade antes de enviá-lo ao carrinho.'
+		elseif ( Empty( aColPro[nLin][nPosFor] ) .or. Empty( aColPro[nLin][nPosLoj] ) ) .and. _cPedSol == '1' .and. ! U_JSISPA( aColPro[nLin][nPosPrd] )
+			cErro := 'Não é possível enviar o produto ao carrinho sem antes definir o fornecedor. Escolha um dos '+;
+					 'fornecedores vinculados ao produto (F4) e tente novamente.'
+		endif
+	endif
+
+return cErro
+
+/*/{Protheus.doc} ssMarcaT
+Marca (ou desmarca) de uma vez os produtos informados pela página com sugestão de compra/produção, como a marcação
+de todos da interface clássica (a confirmação é feita na página)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cods: [códigos], on }
+@return object, oRet (JsonObject) - quantidade marcada e produtos sem fornecedor
+/*/
+static function ssMarcaT( oPay )
+
+	local oRet  as object
+	local aCods := {} as array
+	local lOn   := .T. as logical
+	local nLin  := 0 as numeric
+	local nOk   := 0 as numeric
+	local nSem  := 0 as numeric
+	local nX    := 0 as numeric
+
+	if ValType( oPay['on'] ) == 'L'
+		lOn := oPay['on']
+	endif
+
+	if ValType( oPay['cods'] ) == 'A'
+		ProcRegua( len( oPay['cods'] ) )
+		for nX := 1 to len( oPay['cods'] )
+			nLin := ssPosic( ssTxtIn( oPay['cods'][nX] ) )
+			if nLin > 0 .and. aColPro[nLin][nPosChk] != lOn
+				if Empty( ssMarcVal( nLin, lOn ) )
+					fMarkPro()
+					ssSync( nLin )
+					aAdd( aCods, aColPro[nLin][nPosPrd] )
+					nOk++
+				else
+					nSem++
+				endif
+			endif
+		next nX
+	endif
+
+	oRet := ssResp( aCods )
+	oRet['n']   := nOk
+	oRet['sem'] := nSem
+
+return oRet
+
+/*/{Protheus.doc} ssEditar
+Edição de célula da grade pela página: aplica as mesmas travas da edição da interface clássica (U_PCOMPRE) e grava
+pela mesma validação (U_PCOMVLD), com o campo informado pela página. Estoque mínimo/máximo recebe as respostas
+já dadas na página (filial atual ou filiais selecionadas e confirmação de outras filiais afetadas)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, campo, valor, mmOpc, mmCont }
+@return object, oRet (JsonObject)
+/*/
+static function ssEditar( oPay )
+
+	local oRet   as object
+	local cProd  := ssTxtIn( oPay['cod'] ) as character
+	local cCampo := Upper( AllTrim( ssTxtIn( oPay['campo'] ) ) ) as character
+	local nLin   := ssPosic( cProd ) as numeric
+	local nCol   := 0 as numeric
+	local nTam   := 0 as numeric
+	local cErro  := "" as character
+	local cTipo  := "" as character
+	local lOk    := .T. as logical
+	local xAnt
+	local xNovo
+
+	if nLin == 0
+		cErro := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+	else
+		nCol := gtMain( cCampo )
+		if nCol <= 2 .or. aScan( aHeaPro, {|x| AllTrim( x[17] ) == cCampo .and. x[8] } ) == 0
+			cErro := 'O campo '+ cCampo +' não pode ser alterado na grade.'
+		endif
+	endif
+
+	// Travas da edição (U_PCOMPRE)
+	if Empty( cErro )
+		if cCampo == 'NECCOMP' .and. ! ( ( len( _aFil ) == 1 .and. _aFil[1] == cFilAnt ) .or. entCent() )
+			cErro := 'Com mais de uma filial na análise, a quantidade é ajustada filial por filial.'
+		elseif cCampo == 'QTDBLOQ' .and. ! ( len( _aFil ) == 1 .and. _aFil[1] == cFilAnt .and. aColPro[nLin][nPosBlq] > 0 )
+			cErro := 'A quantidade bloqueada só pode ser alterada na filial de acesso e quando há pedidos aguardando aprovação.'
+		elseif cCampo == 'PRCVEN' .and. ! ( RetCodUsr() $ AllTrim( SuperGetMv( 'MV_X_PNC15',, '000000' ) ) .or. FWIsAdmin() )
+			cErro := 'Seu usuário não tem permissão para alterar o preço de venda (parâmetro MV_X_PNC15).'
+		endif
+	endif
+
+	if Empty( cErro )
+		xAnt  := aColPro[nLin][nCol]
+		cTipo := ValType( xAnt )
+		if cTipo == 'N'
+			xNovo := ssNum( oPay['valor'] )
+			if xNovo < 0
+				cErro := 'Informe um número válido (zero ou maior).'
+			endif
+		elseif cTipo == 'D'
+			xNovo := StoD( StrTran( ssTxtIn( oPay['valor'] ), '-', '' ) )
+		else
+			nTam  := len( xAnt )
+			xNovo := ssTxtIn( oPay['valor'] )
+			if cCampo $ 'B1_DESC|B1_UM|A5_CODPRF|B1_XGPTP'
+				xNovo := Upper( xNovo )
+			endif
+			if nTam > 0
+				xNovo := PadR( xNovo, nTam )
+			endif
+		endif
+	endif
+
+	if Empty( cErro )
+		if cCampo == 'QTDBLOQ'
+			_nQtBlq := xAnt
+		elseif cCampo $ 'B1_EMIN|B1_EMAX'
+			_aMMAnt  := { aColPro[nLin][nPosPrd], cCampo, xAnt }
+			_nMMOpc  := Int( ssNum( oPay['mmOpc'] ) )
+			_lMMCont := ValType( oPay['mmCont'] ) == 'L' .and. oPay['mmCont']
+		endif
+		aColPro[nLin][nCol] := xNovo
+		_cWebFld := cCampo
+		lOk := U_PCOMVLD()
+		_cWebFld := ""
+		if ! lOk
+			aColPro[nLin][nCol] := xAnt
+			cErro := 'A alteração não foi aceita pela validação do campo.'
+		else
+			ssSync( nLin )
+		endif
+	endif
+
+	if Empty( cErro )
+		oRet := ssResp( { cProd } )
+		if cCampo $ 'B1_DESC|B1_UM|LEADTIME|B1_LM|B1_QE|B1_LE'
+			oRet['msg'] := 'Cadastro do produto '+ AllTrim( cProd ) +' atualizado.'
+		endif
+	else
+		oRet := JsonObject():New()
+		oRet['__erro'] := cErro
+		if cCampo == 'NECCOMP' .and. 'filial por filial' $ cErro
+			oRet['abre'] := 'qtdFil'
+		endif
+		if nLin > 0
+			oRet['dados'] := ssLinhas( { cProd } )
+			oRet['parcial'] := .T.
+		endif
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssMMInfo
+Estoque mínimo/máximo com mais de uma filial na análise: depois da escolha feita na página (filial atual ou
+filiais selecionadas), informa se a gravação também vai alterar filiais fora da escolha, com a mesma mensagem da
+interface clássica, para a página pedir a confirmação antes de gravar
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, campo, mmOpc }
+@return object, oRet (JsonObject) - msg (vazia quando nenhuma outra filial é afetada)
+/*/
+static function ssMMInfo( oPay )
+
+	local oRet    := JsonObject():New() as object
+	local cProd   := ssTxtIn( oPay['cod'] ) as character
+	local cCampo  := Upper( AllTrim( ssTxtIn( oPay['campo'] ) ) ) as character
+	local nLin    := ssPosic( cProd ) as numeric
+	local aFilDst := {} as array
+	local lUsaInd := mmUsaInd() as logical
+
+	if nLin == 0
+		oRet['__erro'] := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+	else
+		if Int( ssNum( oPay['mmOpc'] ) ) == 2
+			aFilDst := aClone( _aFil )
+		else
+			aFilDst := { cFilAnt }
+		endif
+		oRet['msg'] := mmExtMsg( cCampo, aColPro[nLin][nPosPrd], aFilDst, mmPlano( aColPro[nLin][nPosPrd], aFilDst, lUsaInd ), lUsaInd )
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssQtdFil
+Quantidades por filial (compra multi-filial com entrega distribuída): grava a quantidade de cada filial, soma o
+total na grade e ajusta o carrinho, como a confirmação da tela Qtde x Filial da interface clássica
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, valores: { filial: quantidade } }
+@return object, oRet (JsonObject)
+/*/
+static function ssQtdFil( oPay )
+
+	local oRet  as object
+	local cProd := ssTxtIn( oPay['cod'] ) as character
+	local nLin  := ssPosic( cProd ) as numeric
+	local aIdx  := {} as array
+	local cFil  := "" as character
+	local nTot  := 0 as numeric
+	local nVal  := 0 as numeric
+	local nX    := 0 as numeric
+
+	if nLin == 0 .or. ValType( oPay['valores'] ) != 'J'
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'Produto ou quantidades inválidos.'
+	else
+		aIdx := idxProd( aColPro[nLin][nPosPrd] )
+		for nX := 1 to len( aIdx )
+			cFil := AllTrim( _aProdFil[aIdx[nX]][len(_aProdFil[aIdx[nX]])] )
+			if oPay['valores']:hasProperty( cFil )
+				nVal := Max( ssNum( oPay['valores'][cFil] ), 0 )
+				_aProdFil[aIdx[nX]][nPosNec] := nVal
+			endif
+			nTot += _aProdFil[aIdx[nX]][nPosNec]
+		next nX
+		aColPro[nLin][nPosNec] := nTot
+		updCarCom( aColPro[nLin][nPosPrd] )
+		ssSync( nLin )
+		saveData( 'carrinho', aCarCom, aHeaCar, .F. )
+		saveData( 'carrinho_filial', aCarFil, aHeaCar )
+		oRet := ssResp( { cProd }, 'Quantidades por filial aplicadas.' )
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssDesfaz
+Volta a sugestão do produto ao valor calculado (descarta o ajuste manual), recalculando a necessidade consolidada
+entre as filiais com o perfil em uso, e ajusta o carrinho
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssDesfaz( oPay )
+
+	local oRet  as object
+	local cProd := ssTxtIn( oPay['cod'] ) as character
+	local nLin  := ssPosic( cProd ) as numeric
+	local aIdx  := {} as array
+	local nX    := 0 as numeric
+
+	if nLin == 0
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+	elseif nPosOri > 2 .and. aColPro[nLin][nPosOri] == 'E'
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'A sugestão deste produto vem da análise reversa de estruturas: atualize a análise (F5) para recalculá-la.'
+	else
+		aIdx := idxProd( aColPro[nLin][nPosPrd] )
+		for nX := 1 to len( aIdx )
+			recFilNec( aIdx[nX] )
+		next nX
+		aColPro[nLin][nPosNec] := fGrpCalNec( aColPro[nLin][nPosPrd] )
+		updCarCom( aColPro[nLin][nPosPrd] )
+		if entCent()
+			cenQtd( aColPro[nLin][nPosPrd], aColPro[nLin][nPosNec] )
+		endif
+		ssSync( nLin )
+		oRet := ssResp( { cProd }, 'Sugestão recalculada.' )
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssFornBus
+Busca de fornecedores ativos pelo código ou pelo nome (para vincular outro fornecedor ao produto), sem os
+fornecedores que são empresas do mesmo grupo econômico
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { texto }
+@return object, oRet (JsonObject) - lista { forn, loja, nome, fantasia, lt }
+/*/
+static function ssFornBus( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oFor   as object
+	local aLista := {} as array
+	local cTexto := ssSqlTxt( ssTxtIn( oPay['texto'] ) ) as character
+	local cSM0   := montaSM0() as character
+	local cQuery := "" as character
+	local cAlias := "" as character
+	local nQtd   := 0 as numeric
+
+	if len( cTexto ) >= 2
+		cQuery := "SELECT A2.A2_COD, A2.A2_LOJA, A2.A2_NOME, A2.A2_NREDUZ "
+		if SA2->( FieldPos( 'A2_X_LTIME' ) ) > 0
+			cQuery += ", A2.A2_X_LTIME LTINF "
+		else
+			cQuery += ", 0 LTINF "
+		endif
+		cQuery += "FROM "+ RetSqlName( 'SA2' ) +" A2 "
+		cQuery += "WHERE A2.A2_FILIAL = '"+ FWxFilial( 'SA2' ) +"' "
+		cQuery += "  AND A2.A2_MSBLQL <> '1' "
+		cQuery += "  AND ( A2.A2_COD LIKE '"+ cTexto +"%' OR UPPER( A2.A2_NOME ) LIKE '%"+ cTexto +"%' OR UPPER( A2.A2_NREDUZ ) LIKE '%"+ cTexto +"%' ) "
+		if ! Empty( cSM0 )
+			cQuery += "  AND A2.A2_COD NOT IN ( "+ cSM0 +" ) "
+		endif
+		cQuery += "  AND A2.D_E_L_E_T_ = ' ' "
+		cQuery += "ORDER BY A2.A2_NOME "
+		cAlias := MPSysOpenQuery( ChangeQuery( cQuery ) )
+		while ! ( cAlias )->( EOF() ) .and. nQtd < 30
+			oFor := JsonObject():New()
+			oFor['forn']     := ( cAlias )->A2_COD
+			oFor['loja']     := ( cAlias )->A2_LOJA
+			oFor['nome']     := AllTrim( ( cAlias )->A2_NOME )
+			oFor['fantasia'] := AllTrim( ( cAlias )->A2_NREDUZ )
+			oFor['lt']       := ( cAlias )->LTINF
+			aAdd( aLista, oFor )
+			nQtd++
+			( cAlias )->( DBSkip() )
+		end
+		( cAlias )->( DBCloseArea() )
+	endif
+	oRet['lista'] := aLista
+
+return oRet
+
+/*/{Protheus.doc} ssSqlTxt
+Texto de busca digitado na página reduzido a caracteres seguros para a cláusula LIKE (letras, números, espaço,
+ponto, hífen, barra e e-comercial), em maiúsculas
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cTexto, character, texto digitado
+@return character, cRet
+/*/
+static function ssSqlTxt( cTexto )
+
+	local cRet := "" as character
+	local cCar := "" as character
+	local nX   := 0 as numeric
+
+	cTexto := Upper( AllTrim( cTexto ) )
+	for nX := 1 to Min( len( cTexto ), 40 )
+		cCar := SubStr( cTexto, nX, 1 )
+		if ( cCar >= 'A' .and. cCar <= 'Z' ) .or. ( cCar >= '0' .and. cCar <= '9' ) .or. cCar $ ' .-/&'
+			cRet += cCar
+		endif
+	next nX
+
+return AllTrim( cRet )
+
+/*/{Protheus.doc} ssTrocaFor
+Troca o fornecedor do produto pela página (escolha na aba Fornecedores ou na célula da grade): cria o vínculo
+produto x fornecedor quando ainda não existe e aplica a mesma atualização da troca pelo F4 da interface clássica
+(código no fornecedor, preço e lead time do novo fornecedor quando o preço não foi negociado, todas as filiais e o
+carrinho). Se o produto já está no carrinho, os itens passam para o carrinho do novo fornecedor
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, forn, loja }
+@return object, oRet (JsonObject)
+/*/
+static function ssTrocaFor( oPay )
+
+	local oRet    as object
+	local cProd   := ssTxtIn( oPay['cod'] ) as character
+	local cForn   := PadR( ssTxtIn( oPay['forn'] ), TAMSX3('A2_COD')[1] ) as character
+	local cLoja   := PadR( ssTxtIn( oPay['loja'] ), TAMSX3('A2_LOJA')[1] ) as character
+	local nLin    := ssPosic( cProd ) as numeric
+	local cErro   := "" as character
+	local cForAnt := "" as character
+	local cLojAnt := "" as character
+	local nX      := 0 as numeric
+
+	if nLin == 0
+		cErro := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+	elseif ! ssForOk( cForn, cLoja )
+		cErro := 'Fornecedor '+ AllTrim( cForn ) +'/'+ AllTrim( cLoja ) +' não encontrado ou bloqueado.'
+	elseif cForn + cLoja == aColPro[nLin][nPosFor] + aColPro[nLin][nPosLoj]
+		cErro := ""
+	else
+		cForAnt := aColPro[nLin][nPosFor]
+		cLojAnt := aColPro[nLin][nPosLoj]
+
+		// Vínculo produto x fornecedor (cria quando ainda não existe)
+		updProFor( aColPro[nLin][nPosPrd], cForn, cLoja )
+
+		aColPro[nLin][nPosFor] := cForn
+		aColPro[nLin][nPosLoj] := cLoja
+		aColPro[nLin][nPosCPF] := RetField( 'SA5', 1, FWxFilial('SA5') + cForn + cLoja + aColPro[nLin][nPosPrd], 'A5_CODPRF' )
+		aEval( idxProd( aColPro[nLin][nPosPrd] ), {|x| _aProdFil[x][nPosFor] := cForn, _aProdFil[x][nPosLoj] := cLoja, _aProdFil[x][nPosCPF] := aColPro[nLin][nPosCPF] } )
+
+		// Preço e lead time do novo fornecedor quando o preço não foi negociado (mesma regra do F4)
+		if aColPro[nLin][nPosUlt] == aColPro[nLin][nPosNeg]
+			aColPro[nLin][nPosUlt] := priceSupplier( aColPro[nLin][nPosPrd], cForn, cLoja )
+			aColPro[nLin][nPosNeg] := aColPro[nLin][nPosUlt]
+			aColPro[nLin][nPosLdT] := calcLt( aColPro[nLin][nPosPrd], cForn, cLoja )
+			aEval( idxProd( aColPro[nLin][nPosPrd] ), {|x| _aProdFil[x][nPosNeg] := aColPro[nLin][nPosNeg], _aProdFil[x][nPosUlt] := aColPro[nLin][nPosUlt], _aProdFil[x][nPosLdT] := aColPro[nLin][nPosLdT] } )
+		endif
+
+		// Itens do produto no carrinho passam para o carrinho do novo fornecedor, com o preço em uso
+		for nX := 1 to len( aCarCom )
+			if aCarCom[nX][carPos('C7_PRODUTO')] == aColPro[nLin][nPosPrd]
+				aCarCom[nX][carPos('C7_FORNECE')] := cForn
+				aCarCom[nX][carPos('C7_LOJA')]    := cLoja
+			endif
+		next nX
+		for nX := 1 to len( aCarFil )
+			if aCarFil[nX][carPos('C7_PRODUTO')] == aColPro[nLin][nPosPrd]
+				aCarFil[nX][carPos('C7_FORNECE')] := cForn
+				aCarFil[nX][carPos('C7_LOJA')]    := cLoja
+			endif
+		next nX
+		carPrc( aColPro[nLin][nPosPrd], aColPro[nLin][nPosNeg] )
+		if ! Empty( cForAnt )
+			checkForn( cForAnt, cLojAnt )
+		endif
+		checkForn( cForn, cLoja )
+		ssSync( nLin )
+		saveData( 'carrinho', aCarCom, aHeaCar, .F. )
+		saveData( 'carrinho_filial', aCarFil, aHeaCar )
+	endif
+
+	if Empty( cErro )
+		oRet := ssResp( { cProd }, 'Fornecedor do produto alterado.' )
+	else
+		oRet := JsonObject():New()
+		oRet['__erro'] := cErro
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssFornRem
+Remove o vínculo do produto com um fornecedor (mesmo botão "Remover vínculo" da tela de fornecedores do F4). O
+fornecedor em uso na análise não pode ser removido
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, forn, loja }
+@return object, oRet (JsonObject)
+/*/
+static function ssFornRem( oPay )
+
+	local oRet  := JsonObject():New() as object
+	local cProd := ssTxtIn( oPay['cod'] ) as character
+	local cForn := PadR( ssTxtIn( oPay['forn'] ), TAMSX3('A2_COD')[1] ) as character
+	local cLoja := PadR( ssTxtIn( oPay['loja'] ), TAMSX3('A2_LOJA')[1] ) as character
+	local nLin  := ssPosic( cProd ) as numeric
+
+	if nLin == 0
+		oRet['__erro'] := 'O produto '+ AllTrim( cProd ) +' não está na análise.'
+	elseif cForn + cLoja == aColPro[nLin][nPosFor] + aColPro[nLin][nPosLoj]
+		oRet['__erro'] := 'Este é o fornecedor em uso na análise. Escolha outro fornecedor antes de remover o vínculo.'
+	else
+		updProFor( aColPro[nLin][nPosPrd], cForn, cLoja, .T. )
+		oRet['msg'] := 'Vínculo removido.'
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssF3
+Pesquisa padrão (F3) de um campo da nova interface: abre a consulta padrão do Protheus definida no dicionário para o
+campo (X3_F3; sem ela, a mesma consulta da interface clássica) e devolve o código do registro escolhido, com a loja e
+a descrição quando houver. Se a consulta padrão falhar no ambiente (consulta do dicionário customizada, por
+exemplo), devolve fallback para a página abrir a pesquisa própria do painel nos mesmos cadastros (ssF3Bus)
+@type function
+@version 28.0007
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { chave } - campo da página (cond, transpC, transpF, comprador, local, forn, prod, grupo, tipo, um)
+@return object, oRet (JsonObject) - ok (.F. quando a pesquisa foi cancelada), valor, loja, desc; fallback, aviso e
+pilha quando a consulta padrão falhou
+/*/
+static function ssF3( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local aDef   := ssF3Def( AllTrim( ssTxtIn( oPay['chave'] ) ) ) as array
+	local cF3    := "" as character
+	local lPesq  := .F. as logical
+	local lFalha := .F. as logical
+	local oFalha as object
+	local bErro  as codeblock
+	local xF3
+
+	oRet['ok'] := .F.
+	if len( aDef ) == 0
+		oRet['__erro'] := 'Pesquisa não disponível para este campo.'
+	else
+		// Consulta do dicionário para o campo; sem ela, a consulta padrão da interface clássica
+		cF3 := aDef[2]
+		if ! Empty( aDef[1] )
+			xF3 := GetSX3Cache( aDef[1], 'X3_F3' )
+			if ValType( xF3 ) == 'C' .and. ! Empty( AllTrim( xF3 ) )
+				cF3 := AllTrim( xF3 )
+			endif
+		endif
+		DBSelectArea( aDef[3] )
+		bErro := ErrorBlock( {|oErr| oFalha := oErr, Break( oErr ) } )
+		Begin Sequence
+			lPesq := ConPad1( , , , cF3, , , .F. )
+		Recover
+			lFalha := .T.
+		End Sequence
+		ErrorBlock( bErro )
+		if lFalha
+			// A consulta padrão falhou neste ambiente: a página abre a pesquisa própria do painel e mostra o motivo nos
+			// detalhes técnicos (o registro completo fica no log do servidor)
+			oRet['fallback'] := .T.
+			oRet['aviso']    := AllTrim( oFalha:Description )
+			oRet['pilha']    := ssPilha( oFalha:ErrorStack )
+			FWLogMsg( 'WARN', /*cTransactionId*/, 'SMARTSUPPLY', 'GMPAICOM', '', '03', 'Consulta padrão '+ cF3 +' falhou: '+;
+					  AllTrim( oFalha:Description ) + CEOL + oFalha:ErrorStack )
+		elseif lPesq .and. ! ( aDef[3] )->( EOF() )
+			oRet['ok']    := .T.
+			oRet['valor'] := AllTrim( ( aDef[3] )->( FieldGet( FieldPos( aDef[4] ) ) ) )
+			oRet['loja']  := ""
+			oRet['desc']  := ""
+			if ! Empty( aDef[5] ) .and. ( aDef[3] )->( FieldPos( aDef[5] ) ) > 0
+				oRet['loja'] := AllTrim( ( aDef[3] )->( FieldGet( FieldPos( aDef[5] ) ) ) )
+			endif
+			if ! Empty( aDef[6] ) .and. ( aDef[3] )->( FieldPos( aDef[6] ) ) > 0
+				oRet['desc'] := AllTrim( ( aDef[3] )->( FieldGet( FieldPos( aDef[6] ) ) ) )
+			endif
+		endif
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssF3Bus
+Pesquisa própria do painel, usada quando a consulta padrão do Protheus falha no ambiente: busca no mesmo cadastro da
+consulta (ssF3Def) pelo início do código ou por parte da descrição, na filial do cadastro, sem registros bloqueados,
+com até 50 resultados. O texto digitado vai como parâmetro da consulta (FwExecStatement)
+@type function
+@version 28.0007
+@author Jean Carlos Pandolfo Saggin
+@since 02/12/2026
+@param oPay, object, { chave, texto }
+@return object, oRet (JsonObject) - lista { valor, loja, desc }
+/*/
+static function ssF3Bus( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oIte   as object
+	local oExec  as object
+	local aDef   := ssF3Def( AllTrim( ssTxtIn( oPay['chave'] ) ) ) as array
+	local aLista := {} as array
+	local cTexto := Upper( AllTrim( ssTxtIn( oPay['texto'] ) ) ) as character
+	local cPref  := "" as character
+	local cQuery := "" as character
+	local cAlias := "" as character
+
+	if len( aDef ) == 0
+		oRet['__erro'] := 'Pesquisa não disponível para este campo.'
+		return oRet
+	endif
+
+	// Tabela, campos e filtros vêm da definição fixa da pesquisa (ssF3Def); só o texto digitado é parâmetro
+	DBSelectArea( aDef[3] )
+	cPref  := SubStr( aDef[4], 1, At( '_', aDef[4] ) - 1 )
+	cQuery := "SELECT "+ aDef[4] +" VALOR, "
+	if ! Empty( aDef[5] )
+		cQuery += aDef[5] +" LOJA, "
+	else
+		cQuery += "' ' LOJA, "
+	endif
+	cQuery += aDef[6] +" DESCRI FROM "+ RetSqlName( aDef[3] ) +" "
+	cQuery += "WHERE "+ cPref +"_FILIAL = ? "
+	cQuery += "  AND ( UPPER( "+ aDef[4] +" ) LIKE ? OR UPPER( "+ aDef[6] +" ) LIKE ? ) "
+	if aDef[3] == 'SX5'
+		cQuery += "  AND X5_TABELA = ? "
+	endif
+	if ( aDef[3] )->( FieldPos( cPref +'_MSBLQL' ) ) > 0
+		cQuery += "  AND "+ cPref +"_MSBLQL <> '1' "
+	endif
+	cQuery += "  AND D_E_L_E_T_ = ' ' "
+	cQuery += "ORDER BY "+ aDef[4]
+	if ! Empty( aDef[5] )
+		cQuery += ", "+ aDef[5]
+	endif
+
+	oExec := FwExecStatement():New( ChangeQuery( cQuery ) )
+	oExec:SetString( 1, FWxFilial( aDef[3] ) )
+	oExec:SetString( 2, cTexto +'%' )
+	oExec:SetString( 3, '%'+ cTexto +'%' )
+	if aDef[3] == 'SX5'
+		oExec:SetString( 4, aDef[2] )
+	endif
+	cAlias := oExec:OpenAlias()
+	while ! ( cAlias )->( EOF() ) .and. len( aLista ) < 50
+		oIte := JsonObject():New()
+		oIte['valor'] := AllTrim( ( cAlias )->VALOR )
+		oIte['loja']  := AllTrim( ( cAlias )->LOJA )
+		oIte['desc']  := AllTrim( ( cAlias )->DESCRI )
+		aAdd( aLista, oIte )
+		( cAlias )->( DBSkip() )
+	end
+	( cAlias )->( DBCloseArea() )
+	oExec:Destroy()
+	oRet['lista'] := aLista
+
+return oRet
+
+/*/{Protheus.doc} ssF3Def
+Campos da nova interface com pesquisa padrão: campo do dicionário que define a consulta, consulta padrão da interface
+clássica (usada quando o campo não tem consulta no dicionário), tabela posicionada pela consulta, campo de retorno,
+campo de loja e campo de descrição
+@type function
+@version 28.0002
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cChave, character, campo da página
+@return array, aDef - { campo do dicionário, consulta padrão, tabela, retorno, loja, descrição } (vazio = sem pesquisa)
+/*/
+static function ssF3Def( cChave )
+
+	local aDef := {} as array
+
+	do case
+	case cChave == 'cond'
+		aDef := { 'C7_COND', 'SE4', 'SE4', 'E4_CODIGO', '', 'E4_DESCRI' }
+	case cChave == 'transpC'
+		aDef := { '', 'SA4', 'SA4', 'A4_COD', '', 'A4_NREDUZ' }
+	case cChave == 'transpF'
+		aDef := { '', 'SA2', 'SA2', 'A2_COD', 'A2_LOJA', 'A2_NREDUZ' }
+	case cChave == 'comprador'
+		aDef := { 'C1_CODCOMP', 'SY1', 'SY1', 'Y1_COD', '', 'Y1_NOME' }
+	case cChave == 'local'
+		aDef := { 'C7_LOCAL', 'NNR', 'NNR', 'NNR_CODIGO', '', 'NNR_DESCRI' }
+	case cChave == 'forn'
+		aDef := { '', 'SA2', 'SA2', 'A2_COD', 'A2_LOJA', 'A2_NREDUZ' }
+	case cChave == 'prod'
+		aDef := { 'A5_PRODUTO', 'SB1', 'SB1', 'B1_COD', '', 'B1_DESC' }
+	case cChave == 'grupo' .and. cFdGroup == 'B1_GRUPO'
+		aDef := { 'B1_GRUPO', 'SBM', 'SBM', 'BM_GRUPO', '', 'BM_DESC' }
+	case cChave == 'tipo'
+		aDef := { 'B1_TIPO', '02', 'SX5', 'X5_CHAVE', '', 'X5_DESCRI' }
+	case cChave == 'um'
+		aDef := { 'B1_UM', 'SAH', 'SAH', 'AH_UNIMED', '', 'AH_DESCPO' }
+	endcase
+
+return aDef
+
+/*/{Protheus.doc} ssForOk
+Indica se o fornecedor existe e não está bloqueado (sem a mensagem de ajuda de ExistCpo, que abriria na tela)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cForn, character, código do fornecedor
+@param cLoja, character, loja do fornecedor
+@return logical, lOk
+/*/
+static function ssForOk( cForn, cLoja )
+
+	local lOk := .F. as logical
+
+	DBSelectArea( 'SA2' )
+	SA2->( DBSetOrder( 1 ) )
+	if SA2->( DBSeek( FWxFilial( 'SA2' ) + cForn + cLoja ) )
+		lOk := ! SA2->A2_MSBLQL == '1'
+	endif
+
+return lOk
+
+/*/{Protheus.doc} ssCarPrep
+Prepara o carrinho do fornecedor para a página com as mesmas variáveis e controles do carrinho da interface
+clássica (fCarCom): dados do fornecedor no cabeçalho, filiais do carrinho e a grade do carrinho (MsNewGetDados)
+no painel oculto, para que a geração do pedido/solicitação use a mesma rotina (fGrvPed)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cFor, character, código do fornecedor
+@param cLoj, character, loja do fornecedor
+@return logical, lOk - .F. quando o fornecedor não tem itens no carrinho
+/*/
+static function ssCarPrep( cFor, cLoj )
+
+	local lOk      := .T. as logical
+	local cFil     := "" as character
+	local cPEPNC10 := "" as character
+	local nX       := 0 as numeric
+
+	if cSSCarK == cFor + cLoj .and. len( aSSCbo ) > 0
+		return lOk
+	endif
+
+	aSSCbo := {}
+	for nX := 1 to len( aCarFil )
+		if aCarFil[nX][carPos('C7_FORNECE')] + aCarFil[nX][carPos('C7_LOJA')] == cFor + cLoj
+			cFil := aCarFil[nX][len( aCarFil[nX] )]
+			if aScan( aSSCbo, {|y| SubStr( y, 1, len( cFilAnt ) ) == cFil } ) == 0
+				aAdd( aSSCbo, cFil +'='+ fName( cFil ) )
+			endif
+		endif
+	next nX
+	if len( aSSCbo ) == 0
+		cSSCarK := ""
+		return .F.
+	endif
+	aSort( aSSCbo )
+	cSSCarK := cFor + cLoj
+	cCbo    := SubStr( aSSCbo[1], 1, len( cFilAnt ) )
+
+	cGetFor  := cFor
+	cGetLoj  := cLoj
+	dGetEmi  := Date()
+	cGetCon  := RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_COND' )
+	cGetMai  := RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_EMAIL' )
+	cContat  := RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_CONTATO' )
+	cGetCom  := Space( TAMSX3( 'Y1_COD' )[1] )
+	cCboFrt  := 'C'
+	nGetFre  := 0
+	nPerFre  := 0
+	nDescont := 0
+	lPrice   := .T.
+	cTransp  := RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_TRANSP' )
+	cTransLj := ""
+
+	// Ponto de entrada para customização da condição de pagamento (mesmo do carrinho clássico)
+	if ExistBlock( 'PEPNC10' )
+		cPEPNC10 := ExecBlock( 'PEPNC10', .F., .F., { cGetCon, cGetFor, cGetLoj, aCarFil, aHeaCar } )
+		if ValType( cPEPNC10 ) == 'C' .and. ! Empty( cPEPNC10 )
+			cGetCon := cPEPNC10
+		endif
+	endif
+	cGetDes := RetField( 'SE4', 1, FWxFilial( 'SE4' ) + cGetCon, 'E4_DESCRI' )
+
+	// Grade e combo de filiais do carrinho (ocultos), criados uma única vez e reaproveitados
+	if ValType( oBrwCar ) != 'O'
+		oBrwCar := MsNewGetDados():New( 0, 0, 1, 1, GD_UPDATE, "AllwaysTrue", "AllwaysTrue", "", aAltCar,, 999, "AllwaysTrue", "",;
+										"AllwaysTrue", oSSPanO, aHeaCar, getCarrinho( cGetFor, cGetLoj, cCbo, aHeaCar ) )
+	endif
+	if ValType( oSSCbo ) != 'O'
+		oSSCbo := TComboBox():New( 0, 0, {|u| if( PCount() > 0, cCbo := u, cCbo ) }, aSSCbo, 1, 1, oSSPanO,,;
+								   {|| ssCarFil() },,,, .T.,,,,,,,,, 'cCbo' )
+	else
+		oSSCbo:SetItems( aSSCbo )
+	endif
+	ssCarSel( cCbo )
+
+return lOk
+
+/*/{Protheus.doc} ssCarFil
+Troca da filial no combo oculto do carrinho: recarrega a grade do carrinho com os itens da filial e recalcula os
+totais e rateios (mesma troca do combo do carrinho clássico)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+static function ssCarFil()
+
+	cCbo := SubStr( cCbo, 1, len( cFilAnt ) )
+	alterFil( oBrwCar, cCbo, cGetFor, cGetLoj )
+	ssChgCar()
+
+return Nil
+
+/*/{Protheus.doc} ssCarSel
+Seleciona a filial no carrinho preparado (combo oculto e grade do carrinho)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cFil, character, filial
+@return logical, lOk - .F. quando a filial não está no carrinho
+/*/
+static function ssCarSel( cFil )
+
+	local nPos := aScan( aSSCbo, {|x| AllTrim( SubStr( x, 1, len( cFilAnt ) ) ) == AllTrim( cFil ) } ) as numeric
+
+	if nPos > 0
+		oSSCbo:Select( nPos )
+		cCbo := SubStr( aSSCbo[nPos], 1, len( cFilAnt ) )
+		alterFil( oBrwCar, cCbo, cGetFor, cGetLoj )
+		ssChgCar()
+	endif
+
+return nPos > 0
+
+/*/{Protheus.doc} ssChgCar
+Recalcula os totais da filial em exibição no carrinho e rateia frete e desconto entre os itens, sincronizando
+análise e carrinho (mesmos cálculos de fChgCar, sem depender do campo em edição na tela)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+/*/
+static function ssChgCar()
+
+	local nX       := 0 as numeric
+	local nValTot  := 0 as numeric
+	local nFrete   := 0 as numeric
+	local nPercent := 0 as numeric
+	local nFreteIt := 0 as numeric
+	local nValIPI  := 0 as numeric
+	local nDescRat := 0 as numeric
+	local nPercIte := 0 as numeric
+	local nTam     := 0 as numeric
+
+	nTotPed := 0
+	nTot1UN := 0
+	nTot2UN := 0
+	if ValType( oBrwCar ) == 'O' .and. len( oBrwCar:aCols ) > 0
+		nTam := len( oBrwCar:aHeader ) + 1
+		for nX := 1 to len( oBrwCar:aCols )
+			if ! oBrwCar:aCols[nX][nTam]
+				nValTot += oBrwCar:aCols[nX][carPos('TOTAL')]
+				nValIPI += Round( ( oBrwCar:aCols[nX][carPos('C7_IPI')] / 100 ) * oBrwCar:aCols[nX][carPos('TOTAL')], 2 )
+				nTot1UN += oBrwCar:aCols[nX][carPos('QUANT')]
+				nTot2UN += oBrwCar:aCols[nX][carPos('QTSEGUM')]
+			endif
+		next nX
+
+		if carPos( 'C7_VALFRE' ) > 0
+			if ! lPrice
+				nPercent := nPerFre / 100
+				nGetFre  := Round( nValTot * ( nPerFre / 100 ), 2 )
+			elseif nValTot > 0
+				nPercent := nGetFre / nValTot
+				nPerFre  := Round( nPercent * 100, 2 )
+			endif
+			aEval( oBrwCar:aCols, {|x| nFreteIt := Round( x[carPos('TOTAL')] * nPercent, 2 ), x[carPos('C7_VALFRE')] := nFreteIt, nFrete += nFreteIt } )
+			if nGetFre != nFrete
+				oBrwCar:aCols[len(oBrwCar:aCols)][carPos('C7_VALFRE')] += nGetFre - nFrete
+			endif
+		endif
+
+		if carPos( 'C7_VLDESC' ) > 0 .and. nValTot > 0
+			nDescRat := 0
+			for nX := 1 to len( oBrwCar:aCols )
+				nPercIte := oBrwCar:aCols[nX][carPos('TOTAL')] / nValTot
+				if nX == len( oBrwCar:aCols )
+					oBrwCar:aCols[nX][carPos('C7_VLDESC')] := Round( nDescont - nDescRat, TAMSX3('C7_VLDESC')[2] )
+				else
+					oBrwCar:aCols[nX][carPos('C7_VLDESC')] := Round( nDescont * nPercIte, TAMSX3('C7_VLDESC')[2] )
+				endif
+				nDescRat += oBrwCar:aCols[nX][carPos('C7_VLDESC')]
+			next nX
+		endif
+
+		nTotPed := nValTot + nValIPI + nGetFre - nDescont
+		dataProdUpd( oBrwCar, cCbo )
+		saveData( 'carrinho', aCarCom, aHeaCar, .F. )
+		saveData( 'carrinho_filial', aCarFil, aHeaCar )
+	endif
+
+return Nil
+
+/*/{Protheus.doc} ssCarKey
+Separa o fornecedor e a loja da chave do carrinho enviada pela página e prepara o carrinho
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key }
+@return logical, lOk
+/*/
+static function ssCarKey( oPay )
+
+	local cKey := ssTxtIn( oPay['key'] ) as character
+	local nTF  := TAMSX3('A2_COD')[1] as numeric
+
+	cKey := PadR( cKey, nTF + TAMSX3('A2_LOJA')[1] )
+
+return ssCarPrep( SubStr( cKey, 1, nTF ), SubStr( cKey, nTF + 1 ) )
+
+/*/{Protheus.doc} ssCarJs
+Carrinho preparado para a página: cabeçalho (fornecedor, condição de pagamento, contato, frete, transportadora,
+desconto, comprador) e, por filial, os itens e os totais calculados pela mesma regra do carrinho clássico
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oCar (JsonObject)
+/*/
+static function ssCarJs()
+
+	local oCar    := JsonObject():New() as object
+	local oCab    := JsonObject():New() as object
+	local oFil    as object
+	local oIte    as object
+	local oTot    as object
+	local oExt    as object
+	local aExt    := ssCarExt() as array
+	local aExtCol := {} as array
+	local nZ      := 0 as numeric
+	local aFils   := {} as array
+	local aItens  := {} as array
+	local cFilAtu := cCbo as character
+	local cObs    := "" as character
+	local nLinF   := 0 as numeric
+	local nTam    := 0 as numeric
+	local nX      := 0 as numeric
+	local nY      := 0 as numeric
+	local nItens  := 0 as numeric
+	local nIPI    := 0 as numeric
+	local nTotG   := 0 as numeric
+
+	oCar['key']      := AllTrim( cSSCarK )
+	oCar['forn']     := cGetFor
+	oCar['loja']     := cGetLoj
+	oCar['nome']     := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_NOME' ) )
+	oCar['fantasia'] := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_NREDUZ' ) )
+	oCar['tpDoc']    := _cPedSol
+	oCar['entCent']  := entCent()
+	oCar['usaFrete'] := carPos( 'C7_VALFRE' ) > 0
+	oCar['usaTrCif'] := SC7->( FieldPos( 'C7_X_TRANS' ) ) > 0 .and. X3Uso( GetSX3Cache( 'C7_X_TRANS', 'X3_USADO' ) )
+	oCar['usaTrFob'] := SC7->( FieldPos( 'C7_TRANSP' ) ) > 0 .and. SC7->( FieldPos( 'C7_TRANSLJ' ) ) > 0
+	oCar['usaObs']   := carPos( 'C7OBSM' ) > 0
+	oCar['usaSeg']   := carPos( 'QTSEGUM' ) > 0
+	oCar['editaveis'] := aClone( aAltCar )
+	// Campos acrescentados ou trocados no carrinho pelo ponto de entrada PEPNC01 (preenchidos pelo PEPNC02)
+	for nZ := 1 to len( aExt )
+		aAdd( aExtCol, ssCarCol( aExt[nZ] ) )
+	next nZ
+	oCar['extras'] := aExtCol
+
+	oCab['emissao']   := ssDt( dGetEmi )
+	oCab['cond']      := AllTrim( cGetCon )
+	oCab['condDesc']  := AllTrim( RetField( 'SE4', 1, FWxFilial( 'SE4' ) + cGetCon, 'E4_DESCRI' ) )
+	oCab['contato']   := AllTrim( cContat )
+	oCab['email']     := AllTrim( cGetMai )
+	oCab['comprador'] := AllTrim( cGetCom )
+	oCab['frete']     := cCboFrt
+	oCab['valFrete']  := nGetFre
+	oCab['percFrete'] := nPerFre
+	oCab['transp']    := AllTrim( cTransp )
+	oCab['transLj']   := AllTrim( cTransLj )
+	if cCboFrt == 'F'
+		oCab['transNome'] := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cTransp + AllTrim( cTransLj ), 'A2_NREDUZ' ) )
+	else
+		oCab['transNome'] := AllTrim( RetField( 'SA4', 1, FWxFilial( 'SA4' ) + cTransp, 'A4_NREDUZ' ) )
+	endif
+	oCab['desconto']  := nDescont
+	oCar['cab'] := oCab
+
+	for nX := 1 to len( aSSCbo )
+		ssCarSel( SubStr( aSSCbo[nX], 1, len( cFilAnt ) ) )
+		oFil := JsonObject():New()
+		oFil['fil']  := AllTrim( cCbo )
+		oFil['nome'] := AllTrim( SubStr( aSSCbo[nX], At( '=', aSSCbo[nX] ) + 1 ) )
+		aItens := {}
+		nItens := 0
+		nIPI   := 0
+		nTam   := len( oBrwCar:aHeader ) + 1
+		for nY := 1 to len( oBrwCar:aCols )
+			if ! oBrwCar:aCols[nY][nTam]
+				oIte := JsonObject():New()
+				oIte['cod']    := AllTrim( oBrwCar:aCols[nY][carPos('C7_PRODUTO')] )
+				oIte['desc']   := AllTrim( oBrwCar:aCols[nY][carPos('C7_DESCRI')] )
+				oIte['um']     := AllTrim( oBrwCar:aCols[nY][carPos('C7_UM')] )
+				oIte['qtd']    := oBrwCar:aCols[nY][carPos('QUANT')]
+				oIte['preco']  := oBrwCar:aCols[nY][carPos('PRECO')]
+				oIte['total']  := oBrwCar:aCols[nY][carPos('TOTAL')]
+				oIte['ipi']    := oBrwCar:aCols[nY][carPos('C7_IPI')]
+				oIte['entrega'] := ""
+				if carPos( 'DATPRF' ) > 0
+					oIte['entrega'] := ssDt( oBrwCar:aCols[nY][carPos('DATPRF')] )
+				endif
+				oIte['local'] := ""
+				if carPos( 'C7_LOCAL' ) > 0
+					oIte['local'] := AllTrim( oBrwCar:aCols[nY][carPos('C7_LOCAL')] )
+				endif
+				if carPos( 'QTSEGUM' ) > 0
+					oIte['segUm']  := AllTrim( RetField( 'SB1', 1, FWxFilial( 'SB1' ) + oBrwCar:aCols[nY][carPos('C7_PRODUTO')], 'B1_SEGUM' ) )
+					oIte['qtSeg']  := oBrwCar:aCols[nY][carPos('QTSEGUM')]
+					oIte['valSeg'] := oBrwCar:aCols[nY][carPos('VALSEGUM')]
+				endif
+				cObs := ""
+				if carPos( 'C7OBSM' ) > 0
+					nLinF := aScan( aCarFil, {|x| x[len(x)] == cCbo .and. x[carPos('C7_PRODUTO')] == oBrwCar:aCols[nY][carPos('C7_PRODUTO')] .and.;
+												  x[carPos('C7_FORNECE')] + x[carPos('C7_LOJA')] == cGetFor + cGetLoj } )
+					if nLinF > 0
+						cObs := AllTrim( cValToChar( aCarFil[nLinF][carPos('C7OBSM')] ) )
+					endif
+				endif
+				oIte['obs'] := cObs
+				oExt := JsonObject():New()
+				for nZ := 1 to len( aExt )
+					oExt[ AllTrim( aHeaCar[aExt[nZ]][2] ) ] := ssCarJv( oBrwCar:aCols[nY][aExt[nZ]] )
+				next nZ
+				oIte['x'] := oExt
+				nItens += oBrwCar:aCols[nY][carPos('TOTAL')]
+				nIPI   += Round( ( oBrwCar:aCols[nY][carPos('C7_IPI')] / 100 ) * oBrwCar:aCols[nY][carPos('TOTAL')], 2 )
+				aAdd( aItens, oIte )
+			endif
+		next nY
+		oTot := JsonObject():New()
+		oTot['itens']    := nItens
+		oTot['ipi']      := nIPI
+		oTot['frete']    := 0
+		if cCboFrt != 'S'
+			oTot['frete'] := nGetFre
+		endif
+		oTot['desconto'] := nDescont
+		oTot['total']    := nTotPed
+		oTot['qtd1']     := nTot1UN
+		oTot['qtd2']     := nTot2UN
+		nTotG += nTotPed
+		oFil['itens']  := aItens
+		oFil['totais'] := oTot
+		aAdd( aFils, oFil )
+	next nX
+	ssCarSel( cFilAtu )
+
+	oCar['fils']  := aFils
+	oCar['total'] := nTotG
+
+return oCar
+
+/*/{Protheus.doc} ssCarExt
+Posições (no cabeçalho do carrinho) dos campos acrescentados ou trocados pelo ponto de entrada PEPNC01, ou seja, os
+que não fazem parte do carrinho padrão (doHeadCar). Colunas de legenda (imagem) ficam de fora
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 27/11/2026
+@return array, aPos
+/*/
+static function ssCarExt()
+
+	local aPad := { 'C7_PRODUTO', 'C7_DESCRI', 'C7_UM', 'QUANT', 'PRECO', 'TOTAL', 'DINICOM', 'DATPRF', 'C7_LOCAL',;
+					'C7OBSM', 'C7_SEGUM', 'QTSEGUM', 'VALSEGUM', 'C7_CC', 'C7_IPI', 'C7_VLDESC', 'C7_FORNECE', 'C7_LOJA',;
+					'C7_VALFRE' } as array
+	local aPos := {} as array
+	local nX   := 0 as numeric
+
+	for nX := 1 to len( aHeaCar )
+		if aScan( aPad, {|x| x == AllTrim( cValToChar( aHeaCar[nX][2] ) ) } ) == 0 .and.;
+		   ! '@BMP' $ Upper( cValToChar( aHeaCar[nX][3] ) )
+			aAdd( aPos, nX )
+		endif
+	next nX
+
+return aPos
+
+/*/{Protheus.doc} ssCarCol
+Definição de um campo customizado do carrinho para a página: identificador, título, tipo, tamanho, decimais, se é
+editável e as opções do dicionário (X3_CBOX), quando houver
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 27/11/2026
+@param nPos, numeric, posição do campo no cabeçalho do carrinho
+@return object, oCol (JsonObject)
+/*/
+static function ssCarCol( nPos )
+
+	local oCol := JsonObject():New() as object
+	local oOpc as object
+	local aHdr := aHeaCar[nPos] as array
+	local aOpc := {} as array
+	local aBox := {} as array
+	local cCpo := AllTrim( cValToChar( aHdr[2] ) ) as character
+	local cBox := "" as character
+	local nX   := 0 as numeric
+
+	oCol['id']  := cCpo
+	oCol['t']   := AllTrim( cValToChar( aHdr[1] ) )
+	oCol['tp']  := 'C'
+	oCol['tam'] := 0
+	oCol['dec'] := 0
+	if len( aHdr ) >= 8 .and. ValType( aHdr[8] ) == 'C' .and. ! Empty( aHdr[8] )
+		oCol['tp'] := AllTrim( aHdr[8] )
+	endif
+	if len( aHdr ) >= 4 .and. ValType( aHdr[4] ) == 'N'
+		oCol['tam'] := aHdr[4]
+	endif
+	if len( aHdr ) >= 5 .and. ValType( aHdr[5] ) == 'N'
+		oCol['dec'] := aHdr[5]
+	endif
+	oCol['ed'] := aScan( aAltCar, {|x| AllTrim( x ) == cCpo } ) > 0
+
+	// Opções do dicionário no formato 1=Sim;2=Não (lista dinâmica, iniciada por #, não é tratada)
+	if len( aHdr ) >= 11 .and. ValType( aHdr[11] ) == 'C'
+		cBox := AllTrim( aHdr[11] )
+	endif
+	if ! Empty( cBox ) .and. Left( cBox, 1 ) != '#'
+		aBox := StrTokArr( cBox, ';' )
+		for nX := 1 to len( aBox )
+			if At( '=', aBox[nX] ) > 0
+				oOpc := JsonObject():New()
+				oOpc['v'] := AllTrim( SubStr( aBox[nX], 1, At( '=', aBox[nX] ) - 1 ) )
+				oOpc['t'] := AllTrim( SubStr( aBox[nX], At( '=', aBox[nX] ) + 1 ) )
+				aAdd( aOpc, oOpc )
+			endif
+		next nX
+	endif
+	oCol['opc'] := aOpc
+
+return oCol
+
+/*/{Protheus.doc} ssCarJv
+Valor de um campo customizado do carrinho para a página (datas como aaaa-mm-dd e textos sem espaços à direita)
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 27/11/2026
+@param xVal, variant, valor do campo no carrinho
+@return variant, xRet
+/*/
+static function ssCarJv( xVal )
+
+	local xRet := xVal
+
+	if ValType( xVal ) == 'D'
+		xRet := ssDt( xVal )
+	elseif ValType( xVal ) == 'C'
+		xRet := AllTrim( xVal )
+	elseif ValType( xVal ) == 'U'
+		xRet := ""
+	endif
+
+return xRet
+
+/*/{Protheus.doc} ssCarCnv
+Converte o valor informado na página para o tipo do campo customizado do carrinho (número, data, lógico ou texto no
+tamanho do campo)
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 27/11/2026
+@param nPos, numeric, posição do campo no cabeçalho do carrinho
+@param xIn, variant, valor recebido da página
+@return variant, xRet
+/*/
+static function ssCarCnv( nPos, xIn )
+
+	local oCol  := ssCarCol( nPos ) as object
+	local cTipo := oCol['tp'] as character
+	local cPict := "" as character
+	local cAux  := "" as character
+	local xRet
+
+	if len( aHeaCar[nPos] ) >= 3
+		cPict := Upper( AllTrim( cValToChar( aHeaCar[nPos][3] ) ) )
+	endif
+
+	do case
+	case cTipo == 'N'
+		xRet := Round( ssNum( xIn ), oCol['dec'] )
+	case cTipo == 'D'
+		xRet := StoD( StrTran( ssTxtIn( xIn ), '-', '' ) )
+	case cTipo == 'L'
+		if ValType( xIn ) == 'L'
+			xRet := xIn
+		else
+			cAux := Upper( AllTrim( ssTxtIn( xIn ) ) )
+			xRet := aScan( { 'T', '.T.', 'S', 'SIM', '1', 'TRUE' }, {|x| x == cAux } ) > 0
+		endif
+	otherwise
+		xRet := ssTxtIn( xIn )
+		if '@!' $ cPict
+			xRet := Upper( xRet )
+		endif
+		if cTipo == 'C' .and. oCol['tam'] > 0
+			xRet := PadR( xRet, oCol['tam'] )
+		endif
+	endcase
+	FreeObj( oCol )
+
+return xRet
+
+/*/{Protheus.doc} ssCarOpc
+Confere se o valor informado para um campo customizado do carrinho está entre as opções do dicionário (campos sem
+lista de opções aceitam qualquer valor; vazio é sempre aceito)
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 27/11/2026
+@param nPos, numeric, posição do campo no cabeçalho do carrinho
+@param xVal, variant, valor já convertido
+@return logical, lOk
+/*/
+static function ssCarOpc( nPos, xVal )
+
+	local oCol := ssCarCol( nPos ) as object
+	local cVal := AllTrim( cValToChar( xVal ) ) as character
+	local lOk  := .T. as logical
+	local nX   := 0 as numeric
+
+	if len( oCol['opc'] ) > 0 .and. ! Empty( cVal )
+		lOk := .F.
+		for nX := 1 to len( oCol['opc'] )
+			if oCol['opc'][nX]['v'] == cVal
+				lOk := .T.
+			endif
+		next nX
+	endif
+	FreeObj( oCol )
+
+return lOk
+
+/*/{Protheus.doc} ssCarAbre
+Abre o carrinho do fornecedor na página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key }
+@return object, oRet (JsonObject)
+/*/
+static function ssCarAbre( oPay )
+
+	local oRet := JsonObject():New() as object
+
+	cSSCarK := ""
+	if ssCarKey( oPay )
+		oRet['carrinho'] := ssCarJs()
+	else
+		oRet['__erro'] := 'Este fornecedor não tem itens no carrinho.'
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssCarLin
+Seleciona a filial do carrinho e posiciona a grade do carrinho no item do produto
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param cFil, character, filial
+@param cProd, character, código do produto
+@return numeric, nLin - linha do item na grade do carrinho (zero quando não encontrado)
+/*/
+static function ssCarLin( cFil, cProd )
+
+	local nLin := 0 as numeric
+
+	if ssCarSel( cFil )
+		nLin := aScan( oBrwCar:aCols, {|x| AllTrim( x[carPos('C7_PRODUTO')] ) == AllTrim( cProd ) } )
+		if nLin > 0
+			oBrwCar:nAt := nLin
+		endif
+	endif
+
+return nLin
+
+/*/{Protheus.doc} ssCarItem
+Alteração de um item do carrinho pela página (quantidade, preço, total, entrega, armazém, IPI, segunda unidade,
+observação e campos customizados do ponto de entrada PEPNC01), com os mesmos cálculos da edição do carrinho clássico
+(U_FMANCAR)
+@type function
+@version 28.0005
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key, fil, cod, campo, valor, ipiPadrao }
+@return object, oRet (JsonObject)
+/*/
+static function ssCarItem( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local cCampo := Upper( AllTrim( ssTxtIn( oPay['campo'] ) ) ) as character
+	local cProd  := ssTxtIn( oPay['cod'] ) as character
+	local cFil   := ssTxtIn( oPay['fil'] ) as character
+	local nLin   := 0 as numeric
+	local nLinF  := 0 as numeric
+	local nVal   := 0 as numeric
+	local nQtd   := 0 as numeric
+	local aLin   := {} as array
+	local xVal
+
+	if ! ssCarKey( oPay )
+		oRet['__erro'] := 'Carrinho não encontrado.'
+		return oRet
+	endif
+	nLin := ssCarLin( cFil, cProd )
+	if nLin == 0
+		oRet['__erro'] := 'Item não encontrado no carrinho desta filial.'
+		return oRet
+	endif
+	aLin := oBrwCar:aCols[nLin]
+
+	if cCampo == 'OBS'
+		if carPos( 'C7OBSM' ) > 0
+			nLinF := aScan( aCarFil, {|x| x[len(x)] == cCbo .and. x[carPos('C7_PRODUTO')] == aLin[carPos('C7_PRODUTO')] .and.;
+										  x[carPos('C7_FORNECE')] + x[carPos('C7_LOJA')] == cGetFor + cGetLoj } )
+			if nLinF > 0
+				aCarFil[nLinF][carPos('C7OBSM')] := ssTxtIn( oPay['valor'] )
+				saveData( 'carrinho_filial', aCarFil, aHeaCar )
+			endif
+		endif
+	elseif aScan( aAltCar, {|x| AllTrim( x ) == cCampo } ) == 0 .or. carPos( cCampo ) == 0
+		oRet['__erro'] := 'O campo '+ cCampo +' não pode ser alterado no carrinho.'
+		return oRet
+	elseif aScan( ssCarExt(), carPos( cCampo ) ) > 0
+		// Campo do ponto de entrada PEPNC01: convertido conforme o tipo e guardado também no carrinho da filial, para não
+		// se perder quando o carrinho é recarregado (o PEPNC02 ainda pode recalculá-lo, como no carrinho clássico)
+		xVal := ssCarCnv( carPos( cCampo ), oPay['valor'] )
+		if ! ssCarOpc( carPos( cCampo ), xVal )
+			oRet['__erro'] := 'Opção inválida para o campo '+ AllTrim( cValToChar( aHeaCar[carPos(cCampo)][1] ) ) +'.'
+			return oRet
+		endif
+		aLin[carPos(cCampo)] := xVal
+		nLinF := aScan( aCarFil, {|x| x[len(x)] == cCbo .and. x[carPos('C7_PRODUTO')] == aLin[carPos('C7_PRODUTO')] .and.;
+									  x[carPos('C7_FORNECE')] + x[carPos('C7_LOJA')] == cGetFor + cGetLoj } )
+		if nLinF > 0
+			aCarFil[nLinF][carPos(cCampo)] := xVal
+		endif
+	elseif cCampo == 'DATPRF'
+		aLin[carPos('DATPRF')] := StoD( StrTran( ssTxtIn( oPay['valor'] ), '-', '' ) )
+		if Empty( aLin[carPos('DATPRF')] ) .or. aLin[carPos('DATPRF')] < dGetEmi
+			oRet['__erro'] := 'Informe uma data de entrega igual ou posterior à emissão.'
+			return oRet
+		endif
+	elseif cCampo == 'C7_LOCAL'
+		aLin[carPos('C7_LOCAL')] := PadR( Upper( ssTxtIn( oPay['valor'] ) ), len( aLin[carPos('C7_LOCAL')] ) )
+		if ! Empty( aLin[carPos('C7_LOCAL')] ) .and. Empty( RetField( 'NNR', 1, FWxFilial( 'NNR' ) + aLin[carPos('C7_LOCAL')], 'NNR_CODIGO' ) )
+			oRet['__erro'] := 'Armazém '+ AllTrim( aLin[carPos('C7_LOCAL')] ) +' não cadastrado.'
+			return oRet
+		endif
+	else
+		nVal := ssNum( oPay['valor'] )
+		if nVal < 0
+			oRet['__erro'] := 'Informe um número válido (zero ou maior).'
+			return oRet
+		endif
+		do case
+		case cCampo == 'QUANT'
+			aLin[carPos('QUANT')] := nVal
+			aLin[carPos('TOTAL')] := nVal * aLin[carPos('PRECO')]
+			if carPos( 'QTSEGUM' ) > 0
+				aLin[carPos('QTSEGUM')] := ConvUM( aLin[carPos('C7_PRODUTO')], nVal, 0, 2 )
+			endif
+		case cCampo == 'PRECO'
+			aLin[carPos('PRECO')] := nVal
+			aLin[carPos('TOTAL')] := aLin[carPos('QUANT')] * nVal
+			if carPos( 'VALSEGUM' ) > 0 .and. aLin[carPos('QTSEGUM')] > 0
+				aLin[carPos('VALSEGUM')] := Round( aLin[carPos('TOTAL')] / aLin[carPos('QTSEGUM')], 2 )
+			endif
+		case cCampo == 'TOTAL'
+			aLin[carPos('TOTAL')] := nVal
+			if aLin[carPos('QUANT')] > 0
+				aLin[carPos('PRECO')] := nVal / aLin[carPos('QUANT')]
+			else
+				aLin[carPos('PRECO')] := nVal
+			endif
+			if carPos( 'VALSEGUM' ) > 0 .and. aLin[carPos('QTSEGUM')] > 0
+				aLin[carPos('VALSEGUM')] := Round( nVal / aLin[carPos('QTSEGUM')], 2 )
+			endif
+		case cCampo == 'C7_IPI'
+			aLin[carPos('C7_IPI')] := nVal
+			if ValType( oPay['ipiPadrao'] ) == 'L' .and. oPay['ipiPadrao']
+				DBSelectArea( 'SB1' )
+				SB1->( DBSetOrder( 1 ) )
+				if SB1->( DBSeek( FWxFilial( 'SB1' ) + aLin[carPos('C7_PRODUTO')] ) )
+					RecLock( 'SB1', .F. )
+					SB1->B1_IPI := nVal
+					SB1->( MsUnlock() )
+				endif
+			endif
+		case cCampo == 'QTSEGUM'
+			nQtd := ConvUM( aLin[carPos('C7_PRODUTO')], nVal, nVal, 1 )
+			aLin[carPos('QTSEGUM')] := nVal
+			aLin[carPos('QUANT')]   := nQtd
+			aLin[carPos('TOTAL')]   := nQtd * aLin[carPos('PRECO')]
+			if nVal > 0
+				aLin[carPos('VALSEGUM')] := aLin[carPos('TOTAL')] / nVal
+			endif
+		case cCampo == 'VALSEGUM'
+			aLin[carPos('VALSEGUM')] := nVal
+			aLin[carPos('TOTAL')] := nVal * aLin[carPos('QTSEGUM')]
+			if aLin[carPos('QUANT')] > 0
+				aLin[carPos('PRECO')] := aLin[carPos('TOTAL')] / aLin[carPos('QUANT')]
+			endif
+		otherwise
+			aLin[carPos(cCampo)] := nVal
+		endcase
+	endif
+
+	oBrwCar:aCols[nLin] := aLin
+	ssChgCar()
+
+	oRet := ssResp( { cProd } )
+	oRet['carrinho'] := ssCarJs()
+
+return oRet
+
+/*/{Protheus.doc} ssCarRep
+Replica o conteúdo de uma coluna do item informado para todos os itens da filial no carrinho (mesma replicação do
+Ctrl+R do carrinho clássico, com a confirmação feita na página)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key, fil, cod, campo }
+@return object, oRet (JsonObject)
+/*/
+static function ssCarRep( oPay )
+
+	local oRet     := JsonObject():New() as object
+	local cCampo   := Upper( AllTrim( ssTxtIn( oPay['campo'] ) ) ) as character
+	local lCentral := entCent() as logical
+	local aCods    := {} as array
+	local nLin     := 0 as numeric
+	local nLinF    := 0 as numeric
+	local nLinPro  := 0 as numeric
+	local nProFil  := 0 as numeric
+	local nQtdUM1  := 0 as numeric
+	local nX       := 0 as numeric
+	local xInfo
+
+	if ! ssCarKey( oPay )
+		oRet['__erro'] := 'Carrinho não encontrado.'
+		return oRet
+	endif
+	nLin := ssCarLin( ssTxtIn( oPay['fil'] ), ssTxtIn( oPay['cod'] ) )
+	if nLin == 0 .or. aScan( aAltCar, {|x| AllTrim( x ) == cCampo } ) == 0 .or. carPos( cCampo ) == 0
+		oRet['__erro'] := 'Não é possível replicar esta coluna.'
+		return oRet
+	endif
+
+	xInfo := oBrwCar:aCols[nLin][carPos(cCampo)]
+	for nX := 1 to len( oBrwCar:aCols )
+		oBrwCar:aCols[nX][carPos(cCampo)] := xInfo
+		aAdd( aCods, oBrwCar:aCols[nX][carPos('C7_PRODUTO')] )
+		nLinF := aScan( aCarFil, {|x| x[carPos('C7_PRODUTO')] == oBrwCar:aCols[nX][carPos('C7_PRODUTO')] .and.;
+									  x[carPos('C7_FORNECE')] == oBrwCar:aCols[nX][carPos('C7_FORNECE')] .and.;
+									  x[carPos('C7_LOJA')] == oBrwCar:aCols[nX][carPos('C7_LOJA')] .and. x[len(x)] == cCbo } )
+		nLinPro := aScan( aColPro, {|x| x[nPosPrd] == oBrwCar:aCols[nX][carPos('C7_PRODUTO')] .and.;
+										x[nPosFor] == oBrwCar:aCols[nX][carPos('C7_FORNECE')] .and. x[nPosLoj] == oBrwCar:aCols[nX][carPos('C7_LOJA')] } )
+		nProFil := aScan( _aProdFil, {|x| x[nPosPrd] == oBrwCar:aCols[nX][carPos('C7_PRODUTO')] .and. x[len(x)] == cCbo } )
+		if nLinF > 0
+			if cCampo == 'QUANT'
+				oBrwCar:aCols[nX][carPos('TOTAL')] := xInfo * oBrwCar:aCols[nX][carPos('PRECO')]
+				if carPos( 'QTSEGUM' ) > 0
+					oBrwCar:aCols[nX][carPos('QTSEGUM')] := ConvUM( oBrwCar:aCols[nX][carPos('C7_PRODUTO')], xInfo, 0, 2 )
+				endif
+				aCarFil[nLinF][carPos('QUANT')] := xInfo
+				aCarFil[nLinF][carPos('TOTAL')] := oBrwCar:aCols[nX][carPos('TOTAL')]
+				repQtd( oBrwCar:aCols[nX][carPos('C7_PRODUTO')], xInfo, nProFil, nLinPro, lCentral )
+			elseif cCampo == 'PRECO'
+				oBrwCar:aCols[nX][carPos('TOTAL')] := xInfo * oBrwCar:aCols[nX][carPos('QUANT')]
+				aCarFil[nLinF][carPos('PRECO')] := xInfo
+				aCarFil[nLinF][carPos('TOTAL')] := oBrwCar:aCols[nX][carPos('TOTAL')]
+				repPrc( nProFil, nLinPro, xInfo )
+			elseif cCampo == 'TOTAL'
+				if oBrwCar:aCols[nX][carPos('QUANT')] > 0
+					oBrwCar:aCols[nX][carPos('PRECO')] := xInfo / oBrwCar:aCols[nX][carPos('QUANT')]
+				endif
+				aCarFil[nLinF][carPos('TOTAL')] := xInfo
+				aCarFil[nLinF][carPos('PRECO')] := oBrwCar:aCols[nX][carPos('PRECO')]
+				repPrc( nProFil, nLinPro, oBrwCar:aCols[nX][carPos('PRECO')] )
+			elseif cCampo == 'QTSEGUM'
+				nQtdUM1 := ConvUM( oBrwCar:aCols[nX][carPos('C7_PRODUTO')], xInfo, xInfo, 1 )
+				oBrwCar:aCols[nX][carPos('QUANT')] := nQtdUM1
+				oBrwCar:aCols[nX][carPos('TOTAL')] := nQtdUM1 * oBrwCar:aCols[nX][carPos('PRECO')]
+				aCarFil[nLinF][carPos('QTSEGUM')] := xInfo
+				aCarFil[nLinF][carPos('QUANT')]   := nQtdUM1
+				aCarFil[nLinF][carPos('TOTAL')]   := oBrwCar:aCols[nX][carPos('TOTAL')]
+				repQtd( oBrwCar:aCols[nX][carPos('C7_PRODUTO')], nQtdUM1, nProFil, nLinPro, lCentral )
+			else
+				aCarFil[nLinF][carPos(cCampo)] := xInfo
+			endif
+		endif
+	next nX
+	ssChgCar()
+
+	oRet := ssResp( aCods, 'Coluna replicada para todos os itens da filial.' )
+	oRet['carrinho'] := ssCarJs()
+
+return oRet
+
+/*/{Protheus.doc} ssCarDel
+Remove o item do carrinho da filial (mesmas regras de delItCar, com a confirmação feita na página): sem o produto
+em outra filial do carrinho, ele é desmarcado na análise e sai do carrinho consolidado
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key, fil, cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssCarDel( oPay )
+
+	local oRet  := JsonObject():New() as object
+	local cProd := "" as character
+	local nPos  := 0 as numeric
+	local nLin  := 0 as numeric
+
+	if ! ssCarKey( oPay )
+		oRet['__erro'] := 'Carrinho não encontrado.'
+		return oRet
+	endif
+	nLin := ssCarLin( ssTxtIn( oPay['fil'] ), ssTxtIn( oPay['cod'] ) )
+	if nLin == 0
+		oRet['__erro'] := 'Item não encontrado no carrinho desta filial.'
+		return oRet
+	endif
+	cProd := oBrwCar:aCols[nLin][carPos('C7_PRODUTO')]
+
+	nPos := aScan( aCarFil, {|x| x[carPos('C7_PRODUTO')] == cProd .and. x[carPos('C7_FORNECE')] == cGetFor .and.;
+								  x[carPos('C7_LOJA')] == cGetLoj .and. x[len(x)] == cCbo } )
+	if nPos > 0
+		aDel( aCarFil, nPos )
+		aSize( aCarFil, len( aCarFil ) - 1 )
+	endif
+	if aScan( aCarFil, {|x| x[carPos('C7_PRODUTO')] == cProd .and. x[carPos('C7_FORNECE')] == cGetFor .and. x[carPos('C7_LOJA')] == cGetLoj } ) == 0
+		nPos := aScan( aCarCom, {|x| x[carPos('C7_PRODUTO')] == cProd } )
+		if nPos > 0
+			aDel( aCarCom, nPos )
+			aSize( aCarCom, len( aCarCom ) - 1 )
+		endif
+		checkForn( cGetFor, cGetLoj )
+		nPos := aScan( aColPro, {|x| x[nPosPrd] == cProd } )
+		if nPos > 0
+			aColPro[nPos][nPosChk] := .F.
+			ssSync( nPos )
+		endif
+	endif
+	saveData( 'carrinho', aCarCom, aHeaCar, .F. )
+	saveData( 'carrinho_filial', aCarFil, aHeaCar )
+
+	oRet := ssResp( { cProd }, 'Item removido do carrinho.' )
+	cSSCarK := ""
+	if ssCarPrep( cGetFor, cGetLoj )
+		oRet['carrinho'] := ssCarJs()
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssCarCab
+Cabeçalho do carrinho alterado na página (emissão, condição de pagamento, contato, e-mail, frete, transportadora,
+desconto e comprador), com as mesmas validações dos campos do carrinho clássico
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key, cab: {...}, base: 'valor' | 'perc' }
+@return object, oRet (JsonObject)
+/*/
+static function ssCarCab( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oCab   as object
+	local cCond  := "" as character
+	local cFrete := "" as character
+	local cTrp   := "" as character
+	local cTrpLj := "" as character
+	local cComp  := "" as character
+	local cMail  := "" as character
+	local dEmis  as date
+	local cErro  := "" as character
+
+	if ! ssCarKey( oPay )
+		oRet['__erro'] := 'Carrinho não encontrado.'
+		return oRet
+	endif
+	oCab := oPay['cab']
+	if ValType( oCab ) != 'J'
+		oCab := JsonObject():New()
+	endif
+
+	if oCab:hasProperty( 'emissao' )
+		dEmis := StoD( StrTran( ssTxtIn( oCab['emissao'] ), '-', '' ) )
+		if Empty( dEmis )
+			cErro := 'Informe a data de emissão.'
+		else
+			dGetEmi := dEmis
+		endif
+	endif
+	if Empty( cErro ) .and. oCab:hasProperty( 'cond' )
+		cCond := PadR( Upper( ssTxtIn( oCab['cond'] ) ), TAMSX3( 'C7_COND' )[1] )
+		if Empty( RetField( 'SE4', 1, FWxFilial( 'SE4' ) + cCond, 'E4_CODIGO' ) )
+			cErro := 'Condição de pagamento '+ AllTrim( cCond ) +' não cadastrada.'
+		else
+			cGetCon := cCond
+			cGetDes := RetField( 'SE4', 1, FWxFilial( 'SE4' ) + cGetCon, 'E4_DESCRI' )
+		endif
+	endif
+	if Empty( cErro ) .and. oCab:hasProperty( 'email' )
+		cMail := AllTrim( ssTxtIn( oCab['email'] ) )
+		if ! Empty( cMail ) .and. ( At( '@', cMail ) == 0 .or. At( '.', SubStr( cMail, At( '@', cMail ) ) ) == 0 )
+			cErro := 'E-mail do fornecedor inválido.'
+		else
+			cGetMai := PadR( cMail, TAMSX3( 'A2_EMAIL' )[1] )
+		endif
+	endif
+	if Empty( cErro ) .and. oCab:hasProperty( 'contato' )
+		cContat := PadR( ssTxtIn( oCab['contato'] ), TAMSX3( 'C7_CONTATO' )[1] )
+	endif
+	if Empty( cErro ) .and. oCab:hasProperty( 'comprador' )
+		cComp := PadR( Upper( ssTxtIn( oCab['comprador'] ) ), TAMSX3( 'Y1_COD' )[1] )
+		if ! Empty( cComp ) .and. Empty( RetField( 'SY1', 1, FWxFilial( 'SY1' ) + cComp, 'Y1_COD' ) )
+			cErro := 'Comprador '+ AllTrim( cComp ) +' não cadastrado.'
+		else
+			cGetCom := cComp
+		endif
+	endif
+	if Empty( cErro ) .and. oCab:hasProperty( 'frete' )
+		cFrete := Left( Upper( ssTxtIn( oCab['frete'] ) ), 1 )
+		if cFrete $ 'C|F|S' .and. cFrete != cCboFrt
+			// Troca do tipo de frete: limpa transportadora e frete (fChgObjFr)
+			cCboFrt := cFrete
+			cTransp := ""
+			cTransLj := ""
+			nGetFre := 0
+			nPerFre := 0
+		endif
+	endif
+	if Empty( cErro ) .and. cCboFrt $ 'C|F'
+		if oCab:hasProperty( 'percFrete' ) .and. ValType( oPay['base'] ) == 'C' .and. oPay['base'] == 'perc'
+			nPerFre := Max( ssNum( oCab['percFrete'] ), 0 )
+			lPrice  := .F.
+		elseif oCab:hasProperty( 'valFrete' )
+			nGetFre := Max( ssNum( oCab['valFrete'] ), 0 )
+			lPrice  := .T.
+		endif
+		if oCab:hasProperty( 'transp' )
+			cTrp   := Upper( AllTrim( ssTxtIn( oCab['transp'] ) ) )
+			cTrpLj := Upper( AllTrim( ssTxtIn( oCab['transLj'] ) ) )
+			if ! Empty( cTrp )
+				if cCboFrt == 'C' .and. Empty( RetField( 'SA4', 1, FWxFilial( 'SA4' ) + cTrp, 'A4_COD' ) )
+					cErro := 'Transportadora '+ cTrp +' não cadastrada.'
+				elseif cCboFrt == 'F' .and. Empty( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + PadR( cTrp, TAMSX3('A2_COD')[1] ) + cTrpLj, 'A2_COD' ) )
+					cErro := 'Fornecedor transportador '+ cTrp +'/'+ cTrpLj +' não cadastrado.'
+				endif
+			endif
+			if Empty( cErro )
+				if cCboFrt == 'F'
+					cTransp  := PadR( cTrp, TAMSX3( 'A2_COD' )[1] )
+					cTransLj := PadR( cTrpLj, TAMSX3( 'A2_LOJA' )[1] )
+				else
+					cTransp  := PadR( cTrp, TAMSX3( 'A4_COD' )[1] )
+					cTransLj := ""
+				endif
+			endif
+		endif
+	elseif cCboFrt == 'S'
+		nGetFre := 0
+		nPerFre := 0
+	endif
+	if Empty( cErro ) .and. oCab:hasProperty( 'desconto' )
+		nDescont := Max( ssNum( oCab['desconto'] ), 0 )
+	endif
+
+	ssCarSel( cCbo )
+	if ! Empty( cErro )
+		oRet['__erro'] := cErro
+	endif
+	oRet['carrinho'] := ssCarJs()
+
+return oRet
+
+/*/{Protheus.doc} ssCarVal
+Validações do carrinho antes da geração (as mesmas de fValPed, em todas as filiais do carrinho)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return array, aErros - mensagens (vazio quando o carrinho está pronto)
+/*/
+static function ssCarVal()
+
+	local aErros  := {} as array
+	local cFilAtu := cCbo as character
+	local nTam    := 0 as numeric
+	local nX      := 0 as numeric
+	local nY      := 0 as numeric
+
+	if _cPedSol == '1'
+		if Empty( cGetCon )
+			aAdd( aErros, 'Informe a condição de pagamento.' )
+		endif
+		if Empty( cGetFor ) .or. Empty( cGetLoj )
+			aAdd( aErros, 'Informe o fornecedor.' )
+		endif
+	endif
+	for nX := 1 to len( aSSCbo )
+		ssCarSel( SubStr( aSSCbo[nX], 1, len( cFilAnt ) ) )
+		nTam := len( oBrwCar:aHeader ) + 1
+		if len( oBrwCar:aCols ) == 0
+			aAdd( aErros, 'Filial '+ AllTrim( cCbo ) +': carrinho sem itens.' )
+		endif
+		for nY := 1 to len( oBrwCar:aCols )
+			if ! oBrwCar:aCols[nY][nTam] .and. ( oBrwCar:aCols[nY][carPos('QUANT')] == 0 .or. oBrwCar:aCols[nY][carPos('PRECO')] == 0 .or. oBrwCar:aCols[nY][carPos('TOTAL')] == 0 )
+				aAdd( aErros, 'Filial '+ AllTrim( cCbo ) +': '+ AllTrim( oBrwCar:aCols[nY][carPos('C7_DESCRI')] ) +' com quantidade, preço ou total zerado.' )
+			endif
+		next nY
+	next nX
+	ssCarSel( cFilAtu )
+
+return aErros
+
+/*/{Protheus.doc} ssCarGera
+Gera o pedido (ou a solicitação) de compra de cada filial do carrinho pela mesma rotina da interface clássica
+(fGrvPed). As confirmações são respondidas na página: entrega centralizada com cálculo individual e workflow da
+solicitação ao comprador; impressão e e-mail do pedido ficam disponíveis na página depois da geração
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { key, entCenOk, wf }
+@return object, oRet (JsonObject)
+/*/
+static function ssCarGera( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oDoc   as object
+	local aDocs  := {} as array
+	local aErros := {} as array
+	local lOk    := .F. as logical
+	local nX     := 0 as numeric
+
+	if ! ssCarKey( oPay )
+		oRet['__erro'] := 'Carrinho não encontrado.'
+		return oRet
+	endif
+
+	aErros := ssCarVal()
+	if len( aErros ) > 0
+		oRet['__erro'] := 'Revise o carrinho antes de gerar.'
+		oRet['erros']  := aErros
+		return oRet
+	endif
+
+	// Entrega centralizada com cálculo individual por filial: confirmação na página (avEntCen)
+	if entCent() .and. ! aConfig[33] == '2' .and. ! ( ValType( oPay['entCenOk'] ) == 'L' .and. oPay['entCenOk'] )
+		oRet['confirmar'] := 'A compra multi-filial está com a entrega centralizada na filial '+ AllTrim( cFilAnt ) +;
+							 ', mas o modo de cálculo multi-filial está como Individual por Filial. O documento é gerado inteiro para a filial '+;
+							 AllTrim( cFilAnt ) +' e, ao recarregar a análise, as demais filiais voltam a sugerir a compra da demanda já atendida, '+;
+							 'com risco de compra em dobro. Deseja gerar mesmo assim?'
+		return oRet
+	endif
+	_lWebOk := .T.
+	_lWebWf := ValType( oPay['wf'] ) == 'L' .and. oPay['wf']
+	aSSDocs := {}
+
+	// Posiciona o fornecedor na tabela de carrinhos (fGrvPed elimina o registro posicionado ao concluir)
+	FORTMP->( DBSetOrder( 2 ) )
+	FORTMP->( DBSeek( cGetFor + cGetLoj ) )
+
+	Processa( {|| lOk := fGrvPed( oSSCbo, aSSCbo, cCbo, cGetFor, cGetLoj ) }, 'Aguarde!',;
+			  'Incluindo '+ ssDocNome() +' de compra...' )
+
+	for nX := 1 to len( aSSDocs )
+		oDoc := JsonObject():New()
+		oDoc['tipo']  := aSSDocs[nX][1]
+		oDoc['fil']   := AllTrim( aSSDocs[nX][2] )
+		oDoc['num']   := AllTrim( aSSDocs[nX][3] )
+		oDoc['forn']  := cGetFor
+		oDoc['loja']  := cGetLoj
+		oDoc['nome']  := AllTrim( RetField( 'SA2', 1, FWxFilial( 'SA2' ) + cGetFor + cGetLoj, 'A2_NREDUZ' ) )
+		oDoc['total'] := aSSDocs[nX][4]
+		oDoc['itens'] := aSSDocs[nX][5]
+		oDoc['hora']  := Left( Time(), 5 )
+		aAdd( aDocs, oDoc )
+	next nX
+
+	cSSCarK := ""
+	oRet := ssResp( {} )
+	oRet['ok']   := lOk
+	oRet['docs'] := aDocs
+	oRet['envMail'] := AllTrim( SuperGetMv( "MV_ENVPED",, '0' ) ) $ '1|2'
+	if ! lOk .and. len( aDocs ) == 0
+		oRet['__erro'] := 'O documento não foi gerado. Confira a mensagem de erro exibida pela rotina padrão.'
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssDocNome
+Nome do documento gerado no fechamento do carrinho (pedido ou solicitação), para as mensagens
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return character, cDoc
+/*/
+static function ssDocNome()
+
+	local cDoc := "pedido" as character
+
+	if _cPedSol == '2'
+		cDoc := "solicitação"
+	endif
+
+return cDoc
+
+/*/{Protheus.doc} ssCarVaz
+Esvazia todos os carrinhos e a lista de produção (desmarca todos os produtos marcados na análise)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oRet (JsonObject)
+/*/
+static function ssCarVaz()
+
+	local nX := 0 as numeric
+
+	for nX := 1 to len( aColPro )
+		if aColPro[nX][nPosChk]
+			oBrwPro:GoTo( nX )
+			fMarkPro()
+			ssSync( nX )
+		endif
+	next nX
+	cSSCarK := ""
+
+return ssResp( {}, 'Carrinhos esvaziados.' )
+
+/*/{Protheus.doc} ssPedImp
+Impressão do pedido de compra gerado (mesmo relatório da interface clássica)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { fil, num }
+@return object, oRet (JsonObject)
+/*/
+static function ssPedImp( oPay )
+
+	local oRet := JsonObject():New() as object
+
+	GMPCPrint( PadR( ssTxtIn( oPay['fil'] ), len( cFilAnt ) ), PadR( ssTxtIn( oPay['num'] ), TAMSX3('C7_NUM')[1] ) )
+	oRet['ok'] := .T.
+
+return oRet
+
+/*/{Protheus.doc} ssPedMail
+Envio do pedido de compra por e-mail ao fornecedor (mesmo envio da interface clássica, rotina padrão A120Mail)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { fil, num }
+@return object, oRet (JsonObject)
+/*/
+static function ssPedMail( oPay )
+
+	local oRet    := JsonObject():New() as object
+	local cFilBkp := cFilAnt as character
+
+	cFilAnt := PadR( ssTxtIn( oPay['fil'] ), len( cFilAnt ) )
+	FWSM0Util():setSM0PositionBycFilAnt()
+	Processa( {|| sndMail( PadR( ssTxtIn( oPay['num'] ), TAMSX3('C7_NUM')[1] ) ) }, 'Aguarde', 'Preparando envio de e-mail para o fornecedor...' )
+	cFilAnt := cFilBkp
+	FWSM0Util():setSM0PositionBycFilAnt()
+	oRet['ok'] := .T.
+
+return oRet
+
+/*/{Protheus.doc} ssProdArg
+Produto da análise informado pela página (código do servidor, para uso seguro nas consultas)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return character, cProd - vazio quando o produto não está na análise
+/*/
+static function ssProdArg( oPay )
+
+	local cProd := "" as character
+	local nLin  := ssPosic( ssTxtIn( oPay['cod'] ) ) as numeric
+
+	if nLin > 0
+		cProd := aColPro[nLin][nPosPrd]
+	endif
+
+return cProd
+
+/*/{Protheus.doc} ssPedidos
+Pedidos de compra em aberto das filiais analisadas, do produto ou de todos (com busca por fornecedor e produto),
+pela mesma consulta da tela de pedidos em aberto da interface clássica
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod, tudo, forn, prod }
+@return object, oRet (JsonObject)
+/*/
+static function ssPedidos( oPay )
+
+	local oRet  := JsonObject():New() as object
+	local oLin  as object
+	local aLista := {} as array
+	local cProd := "" as character
+	local lTudo := ValType( oPay['tudo'] ) == 'L' .and. oPay['tudo'] as logical
+	local nX    := 0 as numeric
+
+	Private aColsEx := {} as array
+
+	if ! lTudo
+		cProd := ssProdArg( oPay )
+	endif
+	if lTudo .or. ! Empty( cProd )
+		fPedPen( .T., 2, cProd, lTudo, ssSqlTxt( ssTxtIn( oPay['forn'] ) ), ssSqlTxt( ssTxtIn( oPay['prod'] ) ) )
+		for nX := 1 to Min( len( aColsEx ), 2000 )
+			oLin := JsonObject():New()
+			oLin['bloq']    := aColsEx[nX][1] == 'BR_AZUL'
+			oLin['fil']     := AllTrim( aColsEx[nX][2] )
+			oLin['filEnt']  := AllTrim( aColsEx[nX][3] )
+			oLin['num']     := AllTrim( aColsEx[nX][4] )
+			oLin['item']    := AllTrim( aColsEx[nX][5] )
+			oLin['cod']     := AllTrim( aColsEx[nX][6] )
+			oLin['desc']    := AllTrim( aColsEx[nX][7] )
+			oLin['qtd']     := aColsEx[nX][8]
+			oLin['saldo']   := aColsEx[nX][9]
+			oLin['preco']   := aColsEx[nX][10]
+			oLin['total']   := aColsEx[nX][11]
+			oLin['emissao'] := ssDt( aColsEx[nX][12] )
+			oLin['entrega'] := ssDt( aColsEx[nX][13] )
+			oLin['forn']    := aColsEx[nX][14]
+			oLin['loja']    := aColsEx[nX][15]
+			oLin['fornNome'] := AllTrim( aColsEx[nX][16] )
+			oLin['usuario'] := AllTrim( aColsEx[nX][17] )
+			aAdd( aLista, oLin )
+		next nX
+	endif
+	oRet['lista'] := aLista
+	oRet['hoje']  := ssDt( Date() )
+
+return oRet
+
+/*/{Protheus.doc} ssSolic
+Solicitações de compra em aberto do produto nas filiais analisadas (mesma consulta da interface clássica)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssSolic( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oLin   as object
+	local aLista := {} as array
+	local aSol   := {} as array
+	local cProd  := ssProdArg( oPay ) as character
+	local nX     := 0 as numeric
+
+	if ! Empty( cProd )
+		aSol := getSolic( cProd )
+		for nX := 1 to len( aSol )
+			oLin := JsonObject():New()
+			oLin['parcial']     := aSol[nX][1] == 'BR_AZUL'
+			oLin['fil']         := AllTrim( aSol[nX][2] )
+			oLin['filEnt']      := AllTrim( aSol[nX][3] )
+			oLin['num']         := AllTrim( aSol[nX][4] )
+			oLin['item']        := AllTrim( aSol[nX][5] )
+			oLin['qtd']         := aSol[nX][6]
+			oLin['saldo']       := aSol[nX][7]
+			oLin['preco']       := aSol[nX][8]
+			oLin['emissao']     := ssDt( aSol[nX][9] )
+			oLin['necessidade'] := ssDt( aSol[nX][10] )
+			oLin['solicitante'] := AllTrim( aSol[nX][11] )
+			aAdd( aLista, oLin )
+		next nX
+	endif
+	oRet['lista'] := aLista
+
+return oRet
+
+/*/{Protheus.doc} ssOps
+Ordens de produção em aberto do produto nas filiais analisadas
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssOps( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oLin   as object
+	local aLista := {} as array
+	local cProd  := ssProdArg( oPay ) as character
+	local cQuery := "" as character
+	local cAlias := "" as character
+
+	if ! Empty( cProd )
+		cQuery := "SELECT C2.C2_FILIAL, C2.C2_NUM, C2.C2_ITEM, C2.C2_SEQUEN, C2.C2_EMISSAO, C2.C2_DATPRF, C2.C2_QUANT, C2.C2_QUJE "
+		cQuery += "FROM "+ RetSqlName( 'SC2' ) +" C2 "
+		cQuery += "WHERE C2.C2_FILIAL "+ U_JSFILIAL( 'SC2', _aFil ) +" "
+		cQuery += "  AND C2.C2_PRODUTO = '"+ cProd +"' "
+		cQuery += "  AND C2.C2_DATRF   = '"+ Space( TAMSX3( 'C2_DATRF' )[1] ) +"' "
+		cQuery += "  AND C2.C2_QUANT   > C2.C2_QUJE "
+		cQuery += "  AND C2.D_E_L_E_T_ = ' ' "
+		cQuery += "ORDER BY C2.C2_FILIAL, C2.C2_DATPRF, C2.C2_NUM "
+		cAlias := MPSysOpenQuery( ChangeQuery( cQuery ) )
+		while ! ( cAlias )->( EOF() )
+			oLin := JsonObject():New()
+			oLin['fil']     := AllTrim( ( cAlias )->C2_FILIAL )
+			oLin['num']     := AllTrim( ( cAlias )->C2_NUM + ( cAlias )->C2_ITEM + ( cAlias )->C2_SEQUEN )
+			oLin['emissao'] := ssDt( StoD( ( cAlias )->C2_EMISSAO ) )
+			oLin['entrega'] := ssDt( StoD( ( cAlias )->C2_DATPRF ) )
+			oLin['qtd']     := ( cAlias )->C2_QUANT
+			oLin['quje']    := ( cAlias )->C2_QUJE
+			aAdd( aLista, oLin )
+			( cAlias )->( DBSkip() )
+		end
+		( cAlias )->( DBCloseArea() )
+	endif
+	oRet['lista'] := aLista
+
+return oRet
+
+/*/{Protheus.doc} ssEmpen
+Empenhos do produto (pedidos de venda liberados e ordens de produção), pela mesma consulta da tela de empenhos da
+interface clássica, inclusive com controle de endereço
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssEmpen( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oLin   as object
+	local aLista := {} as array
+	local cProd  := ssProdArg( oPay ) as character
+	local cAlias := "" as character
+	local lEnder := .F. as logical
+
+	if ! Empty( cProd )
+		lEnder := AllTrim( RetField( 'SB1', 1, FWxFilial( 'SB1' ) + cProd, 'B1_LOCALIZ' ) ) == 'S' .and. AllTrim( SuperGetMv( 'MV_LOCALIZ',, 'N' ) ) == 'S'
+		cAlias := MPSysOpenQuery( getQrEmp( cProd, lEnder ) )
+		while ! ( cAlias )->( EOF() )
+			oLin := JsonObject():New()
+			oLin['num']      := AllTrim( ( cAlias )->NUMERO )
+			oLin['item']     := AllTrim( ( cAlias )->ITEM )
+			oLin['qtd']      := ( cAlias )->QUANT
+			oLin['tipo']     := ( cAlias )->TIPO
+			oLin['local']    := AllTrim( ( cAlias )->ARMAZEM )
+			oLin['endereco'] := AllTrim( ( cAlias )->ENDERECO )
+			oLin['data']     := ssDt( StoD( ( cAlias )->DATAEMP ) )
+			oLin['prodPai']  := AllTrim( ( cAlias )->PRODPAI )
+			oLin['descPai']  := AllTrim( ( cAlias )->DESCRICAO )
+			aAdd( aLista, oLin )
+			( cAlias )->( DBSkip() )
+		end
+		( cAlias )->( DBCloseArea() )
+	endif
+	oRet['lista']  := aLista
+	oRet['emsatu'] := aConfig[24] == 'S'
+
+return oRet
+
+/*/{Protheus.doc} ssEntrad
+Últimas entradas de compra do produto nas filiais analisadas (notas fiscais de entrada normais)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssEntrad( oPay )
+
+	local oRet   := JsonObject():New() as object
+	local oLin   as object
+	local aLista := {} as array
+	local cProd  := ssProdArg( oPay ) as character
+	local cQuery := "" as character
+	local cAlias := "" as character
+	local nQtd   := 0 as numeric
+
+	if ! Empty( cProd )
+		cQuery := "SELECT D1.D1_FILIAL, D1.D1_DOC, D1.D1_SERIE, D1.D1_FORNECE, D1.D1_LOJA, A2.A2_NREDUZ, D1.D1_DTDIGIT, "
+		cQuery += "       D1.D1_QUANT, D1.D1_VUNIT, D1.D1_TOTAL "
+		cQuery += "FROM "+ RetSqlName( 'SD1' ) +" D1 "
+		cQuery += "INNER JOIN "+ RetSqlName( 'SA2' ) +" A2 "
+		cQuery += " ON A2.A2_FILIAL  = '"+ FWxFilial( 'SA2' ) +"' "
+		cQuery += "AND A2.A2_COD     = D1.D1_FORNECE "
+		cQuery += "AND A2.A2_LOJA    = D1.D1_LOJA "
+		cQuery += "AND A2.D_E_L_E_T_ = ' ' "
+		cQuery += "WHERE D1.D1_FILIAL "+ U_JSFILIAL( 'SD1', _aFil ) +" "
+		cQuery += "  AND D1.D1_COD     = '"+ cProd +"' "
+		cQuery += "  AND D1.D1_TIPO    = 'N' "
+		cQuery += "  AND D1.D_E_L_E_T_ = ' ' "
+		cQuery += "ORDER BY D1.D1_DTDIGIT DESC, D1.D1_DOC DESC "
+		cAlias := MPSysOpenQuery( ChangeQuery( cQuery ) )
+		while ! ( cAlias )->( EOF() ) .and. nQtd < 40
+			oLin := JsonObject():New()
+			oLin['fil']   := AllTrim( ( cAlias )->D1_FILIAL )
+			oLin['nf']    := AllTrim( ( cAlias )->D1_DOC )
+			oLin['serie'] := AllTrim( ( cAlias )->D1_SERIE )
+			oLin['forn']  := ( cAlias )->D1_FORNECE
+			oLin['loja']  := ( cAlias )->D1_LOJA
+			oLin['fornNome'] := AllTrim( ( cAlias )->A2_NREDUZ )
+			oLin['data']  := ssDt( StoD( ( cAlias )->D1_DTDIGIT ) )
+			oLin['qtd']   := ( cAlias )->D1_QUANT
+			oLin['custo'] := ( cAlias )->D1_VUNIT
+			oLin['total'] := ( cAlias )->D1_TOTAL
+			aAdd( aLista, oLin )
+			nQtd++
+			( cAlias )->( DBSkip() )
+		end
+		( cAlias )->( DBCloseArea() )
+	endif
+	oRet['lista'] := aLista
+
+return oRet
+
+/*/{Protheus.doc} ssSaidas
+Saídas do produto (vendas e produção) no período de análise das configurações, pela mesma consulta da tela de
+saídas da interface clássica (U_JSQRYSAI)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssSaidas( oPay )
+
+	local oRet    := JsonObject():New() as object
+	local oLin    as object
+	local aLista  := {} as array
+	local cProd   := ssProdArg( oPay ) as character
+	local cQuery  := "" as character
+	local cAlias  := "" as character
+	local dDe     := StoD( "" ) as date
+	local dAte    := CtoD( SubStr( AllTrim( SuperGetMv( 'MV_X_PNC12',, "" ) ), 1, 10 ) ) as date
+	local nDUteis := 0 as numeric
+	local nAux    := 0 as numeric
+	local nQtd    := 0 as numeric
+
+	if Empty( dAte )
+		dAte := Date()
+	endif
+	if aConfig[15] == 'C'
+		dDe := dAte - aConfig[14]
+	else
+		while nDUteis < aConfig[14]
+			nDUteis := DateWorkDay( dAte - nAux, dAte, .T., .F., .F. )
+			nAux++
+		enddo
+		dDe := dAte - nAux
+	endif
+
+	if ! Empty( cProd )
+		cQuery := "SELECT TEMP.* FROM ( "+ U_JSQRYSAI( cProd, dDe, dAte, _aFil )
+		if AllTrim( TCGetDB() ) $ "ORACLE|SQLSERVER"
+			cQuery += ") TEMP "
+		else
+			cQuery += ") AS TEMP "
+		endif
+		cQuery += "ORDER BY TEMP.D2_EMISSAO DESC, TEMP.D2_DOC "
+		cAlias := MPSysOpenQuery( cQuery )
+		while ! ( cAlias )->( EOF() ) .and. nQtd < 500
+			oLin := JsonObject():New()
+			oLin['tipo']    := ( cAlias )->TIPO
+			oLin['fil']     := AllTrim( ( cAlias )->D2_FILIAL )
+			oLin['doc']     := AllTrim( ( cAlias )->D2_DOC ) +'/'+ AllTrim( ( cAlias )->D2_SERIE )
+			oLin['data']    := ssDt( StoD( ( cAlias )->D2_EMISSAO ) )
+			oLin['cliente'] := AllTrim( ( cAlias )->A1_NOME )
+			oLin['local']   := AllTrim( ( cAlias )->D2_LOCAL )
+			oLin['qtd']     := ( cAlias )->D2_QUANT
+			aAdd( aLista, oLin )
+			nQtd++
+			( cAlias )->( DBSkip() )
+		end
+		( cAlias )->( DBCloseArea() )
+	endif
+	oRet['lista'] := aLista
+	oRet['de']    := ssDt( dDe )
+	oRet['ate']   := ssDt( dAte )
+
+return oRet
+
+/*/{Protheus.doc} ssNativo
+Abre, a partir da nova interface, as telas que continuam na interface padrão do Protheus (cadastros e rotinas
+padrão ou de configuração): perfis de cálculo, parâmetros internos, layout do pedido, notificações, assistente,
+produção, rótulos, manutenção do produto, MRP, kardex, sequência de cálculo, documentos de entrada e formação de
+preço, saídas, empenhos, pedidos, solicitações, OPs, alertas, importações e exportação. Depois do fechamento,
+devolve à página os dados atualizados
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { rotina, cod }
+@return object, oRet (JsonObject)
+/*/
+static function ssNativo( oPay )
+
+	local oRet    as object
+	local cRotina := AllTrim( ssTxtIn( oPay['rotina'] ) ) as character
+	local cProd   := ssProdArg( oPay ) as character
+	local cFilBkp := cFilAnt as character
+	local cFilVin := "" as character
+	local nLin    := 0 as numeric
+
+	if cRotina $ 'rotulos|manut|mrp|kardex|sequencia|entradas|saidas|empenhos' .and. Empty( cProd )
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'Selecione um produto da análise.'
+		return oRet
+	endif
+
+	do case
+	case cRotina == 'perfis'
+		if U_JSPERFIL( cPerfil )
+			hFormula := Nil
+			if Empty( U_JSPFLFRM( cPerfil ) )
+				cPerfil := U_JSPFLDEF()
+			endif
+			pflTroca()
+		endif
+		oRet := ssCarga( .F. )
+		oRet['perfis'] := ssPerfis()
+	case cRotina == 'parametros'
+		fManPar()
+		aConfig := U_JSGETCFG( .F. )
+		oRet := JsonObject():New()
+		oRet['ctx'] := ssIniCtx()
+	case cRotina == 'layout'
+		U_JSCFPDCO()
+		oRet := JsonObject():New()
+	case cRotina == 'notif'
+		U_JSNOTIFY()
+		oRet := JsonObject():New()
+	case cRotina == 'cadNotif'
+		U_JSNOTREG()
+		oRet := JsonObject():New()
+	case cRotina == 'assistente'
+		U_JSGLBPAR( .F. )
+		aConfig := U_JSGETCFG( .F. )
+		oRet := JsonObject():New()
+		oRet['ctx'] := ssIniCtx()
+	case cRotina == 'producao'
+		if U_JSORDPRD()
+			oRet := ssCarga( .T. )
+		else
+			oRet := ssCarga( .F. )
+		endif
+	case cRotina == 'rotulos'
+		nLin := ssPosic( cProd )
+		if len( _aFil ) == 1
+			cFilAnt := _aFil[1]
+		endif
+		cFilVin := FWxFilial( 'SB1' )
+		cFilAnt := cFilBkp
+		U_JSROTULO( aColPro[nLin][nPosPrd], aColPro[nLin][nPosDes], cFilVin )
+		rotLoad()
+		ssRotIds()
+		oRet := ssResp( {} )
+		oRet['rotulos'] := ssRotLis()
+	case cRotina == 'manut'
+		manutProd( cProd )
+		oRet := ssCarga( .F. )
+	case cRotina == 'mrp'
+		mrpRemove( cProd )
+		oRet := ssCarga( .F. )
+	case cRotina == 'kardex'
+		viewKardex( cProd )
+		oRet := JsonObject():New()
+	case cRotina == 'sequencia'
+		U_JSSEQCAL( cProd )
+		oRet := JsonObject():New()
+	case cRotina == 'entradas'
+		entryDocs( cProd )
+		priceCheck( cProd )
+		oRet := ssResp( { cProd } )
+	case cRotina == 'saidas'
+		outPuts( cProd )
+		oRet := JsonObject():New()
+	case cRotina == 'empenhos'
+		fShowEm( cProd )
+		oRet := JsonObject():New()
+	case cRotina == 'pedidos'
+		fPedFor()
+		oRet := ssCarga( .F. )
+	case cRotina == 'solic'
+		fSolPend()
+		oRet := ssCarga( .F. )
+	case cRotina == 'ops'
+		U_JSSHOWOP()
+		oRet := ssCarga( .F. )
+	case cRotina == 'eventos'
+		fShowEv()
+		oRet := ssCarga( .F. )
+	case cRotina == 'impVinc'
+		impPrdFor()
+		oRet := JsonObject():New()
+	case cRotina == 'impInd'
+		cLastRun := AllTrim( impData( cLastRun ) )
+		oRet := JsonObject():New()
+	case cRotina == 'exportar'
+		printBrw( oBrwPro )
+		oRet := JsonObject():New()
+	otherwise
+		oRet := JsonObject():New()
+		oRet['__erro'] := 'Rotina não disponível: '+ cRotina
+	endcase
+
+return oRet
+
+/*/{Protheus.doc} ssPerfis
+Perfis de cálculo ativos para o combo da página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return array, aLista - { id, desc }
+/*/
+static function ssPerfis()
+
+	local aLista  := {} as array
+	local aPerfis := U_JSPFLCBO( cPerfil ) as array
+	local oPfl    as object
+	local nX      := 0 as numeric
+
+	for nX := 1 to len( aPerfis )
+		oPfl := JsonObject():New()
+		oPfl['id']   := SubStr( aPerfis[nX], 1, At( '=', aPerfis[nX] ) - 1 )
+		oPfl['desc'] := SubStr( aPerfis[nX], At( '=', aPerfis[nX] ) + 1 )
+		aAdd( aLista, oPfl )
+	next nX
+
+return aLista
+
+/*/{Protheus.doc} ssRotLis
+Rótulos cadastrados para a página
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return array, aLista - { id, nome, cor }
+/*/
+static function ssRotLis()
+
+	local aLista  := {} as array
+	local aRotLis := U_JSROTLIS() as array
+	local oRot    as object
+	local nX      := 0 as numeric
+
+	for nX := 1 to len( aRotLis )
+		oRot := JsonObject():New()
+		oRot['id']   := aRotLis[nX][1]
+		oRot['nome'] := aRotLis[nX][2]
+		oRot['cor']  := aRotLis[nX][3]
+		aAdd( aLista, oRot )
+	next nX
+
+return aLista
+
+/*/{Protheus.doc} ssSalvar
+"Continuar mais tarde": grava filtros, filiais e carrinhos no processo salvo para a próxima abertura
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@return object, oRet (JsonObject)
+/*/
+static function ssSalvar()
+
+	local oRet := JsonObject():New() as object
+
+	if ! aConfig[29] == 'S'
+		oRet['__erro'] := 'O salvamento do processo de compra está desabilitado nos parâmetros internos.'
+	else
+		saveData( 'filters', _aFilters, , .F. )
+		saveData( 'filtro_ia', , , .F. )
+		saveData( 'rotulos', , , .F. )
+		saveData( 'carrinho', aCarCom, aHeaCar, .F. )
+		saveData( 'carrinho_filial', aCarFil, aHeaCar )
+		oRet['msg'] := 'Processo salvo. Na próxima abertura o SmartSupply oferece continuar de onde parou.'
+	endif
+
+return oRet
+
+/*/{Protheus.doc} ssSair
+Fechamento da nova interface com as mesmas opções da interface clássica quando há carrinhos: descartar o carrinho
+ou continuar mais tarde (a escolha é feita na página)
+@type function
+@version 28.0001
+@author Jean Carlos Pandolfo Saggin
+@since 24/11/2026
+@param oPay, object, { modo: 'descartar' | 'continuar' }
+@return object, oRet (JsonObject)
+/*/
+static function ssSair( oPay )
+
+	local oRet  := JsonObject():New() as object
+	local cModo := AllTrim( ssTxtIn( oPay['modo'] ) ) as character
+
+	if cModo == 'descartar'
+		fErase( U_JSPATHSV() )
+		if ValType( oRestore ) == 'J'
+			FreeObj( oRestore )
+		endif
+		oRestore := Nil
+	elseif cModo == 'continuar'
+		ssSalvar()
+	endif
+	oRet['ok'] := .T.
+	ssFecha()
+
+return oRet

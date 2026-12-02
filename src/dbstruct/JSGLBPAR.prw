@@ -911,4 +911,12 @@ static function getParams()
                     "2=Centralizada na filial corrente",;                   // Descrição 3
                     AllTrim(SuperGetMv( "MV_X_PNC23",, "1" ));              // Conteúdo
                     } )
+    aAdd( aParams, {;
+                    "MV_X_PNC24",;                                          // Parâmetro
+                    "C",;                                                   // Tipo
+                    "Interface do painel de compras: 1=Clássica ",;         // Descrição 1
+                    "ou 2=Nova interface (HTML, cockpit com ",;             // Descrição 2
+                    "indicadores, detalhe do produto e carrinhos)",;        // Descrição 3
+                    AllTrim(SuperGetMv( "MV_X_PNC24",, "1" ));              // Conteúdo
+                    } )
 return aParams
